@@ -30,6 +30,7 @@ import StatusBadge from '../components/StatusBadge';
 import PlotMapView from '../components/PlotMapView';
 import { BlueprintMapView } from '../components/BlueprintMapView';
 import EditColonySheet from '../components/EditColonySheet';
+import EditPlotSheet from '../components/EditPlotSheet';
 import { Colony, Plot, Partner, Buyer } from '../types/types';
 
 interface ColonyDetailScreenProps {
@@ -178,60 +179,18 @@ const ColonyDetailScreen: React.FC<ColonyDetailScreenProps> = ({
         />
       )}
 
-      {/* Plot Bottom Sheet */}
-      <BottomSheet
-        visible={showBottomSheet}
-        onClose={() => {
-          setShowBottomSheet(false);
-          setSelectedPlot(null);
-        }}
-        height={280}>
-        {selectedPlot && (
-          <View style={styles.sheetContent}>
-            <View style={styles.sheetHeader}>
-              <Text style={styles.sheetTitle}>
-                Plot {selectedPlot.plotNumber}
-              </Text>
-              <StatusBadge status={selectedPlot.status} />
-            </View>
-
-            <View style={styles.sheetInfoRow}>
-              <View style={styles.sheetInfoItem}>
-                <Text style={styles.sheetInfoLabel}>Area</Text>
-                <Text style={styles.sheetInfoValue}>
-                  {selectedPlot.areaSqFt.toLocaleString()} sq.ft
-                </Text>
-              </View>
-              <View style={styles.sheetInfoItem}>
-                <Text style={styles.sheetInfoLabel}>Status</Text>
-                <Text style={styles.sheetInfoValue}>
-                  {selectedPlot.status.charAt(0).toUpperCase() +
-                    selectedPlot.status.slice(1)}
-                </Text>
-              </View>
-            </View>
-
-            {selectedPlot.buyerId && (
-              <View style={styles.sheetBuyerRow}>
-                <Text style={styles.sheetInfoLabel}>Buyer</Text>
-                <Text style={styles.sheetInfoValue}>
-                  {buyersMap[selectedPlot.buyerId]?.name || 'Unknown'}
-                </Text>
-              </View>
-            )}
-
-            <TouchableOpacity
-              style={styles.viewDetailsButton}
-              onPress={() => {
-                setShowBottomSheet(false);
-                onPlotPress(selectedPlot.id);
-              }}
-              activeOpacity={0.8}>
-              <Text style={styles.viewDetailsText}>View Details</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-      </BottomSheet>
+      {/* Edit Plot Sheet (Primary interaction for map) */}
+      {selectedPlot && (
+        <EditPlotSheet
+          visible={showBottomSheet}
+          onClose={() => {
+            setShowBottomSheet(false);
+            setSelectedPlot(null);
+          }}
+          plot={selectedPlot}
+          onSaved={loadData}
+        />
+      )}
     </View>
   );
 

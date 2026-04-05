@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { View, StyleSheet, PanResponder, Animated, Dimensions } from 'react-native';
-import Svg, { Polygon, Image as SvgImage, Text as SvgText } from 'react-native-svg';
+import Svg, { Polygon, Image as SvgImage, Text as SvgText, G } from 'react-native-svg';
 import { Plot } from '../types/types';
 import { Colors } from '../theme/colors';
 
@@ -30,8 +30,9 @@ export const BlueprintMapView: React.FC<BlueprintMapViewProps> = ({
 
     const panResponder = useRef(
         PanResponder.create({
-            onStartShouldSetPanResponder: () => true,
-            onMoveShouldSetPanResponder: () => true,
+            onStartShouldSetPanResponder: () => false,
+            onMoveShouldSetPanResponder: (evt, gestureState) =>
+                Math.abs(gestureState.dx) > 5 || Math.abs(gestureState.dy) > 5 || evt.nativeEvent.touches.length > 1,
             onPanResponderGrant: () => {
                 pan.setOffset({
                     x: (pan.x as any)._value,
@@ -56,9 +57,14 @@ export const BlueprintMapView: React.FC<BlueprintMapViewProps> = ({
                     pan.setValue({ x: gestureState.dx, y: gestureState.dy });
                 }
             },
-            onPanResponderRelease: () => {
+            onPanResponderRelease: (evt, gestureState) => {
                 pan.flattenOffset();
                 lastScale.current = currentScale;
+
+                // Debug: Log if it was a tiny movement (potental tap)
+                if (Math.abs(gestureState.dx) < 2 && Math.abs(gestureState.dy) < 2) {
+                    console.log('[BlueprintMapView] Potential tap detected by PanResponder');
+                }
             },
         })
     ).current;
@@ -68,7 +74,7 @@ export const BlueprintMapView: React.FC<BlueprintMapViewProps> = ({
 
         // Map { x, y } coordinates to SVG points string
         const points = plot.boundaryCoordinates
-            .map(coord => `${coord.x || coord.latitude},${coord.y || coord.longitude}`)
+            .map(coord => `${(coord.x ?? coord.latitude) ?? 0},${(coord.y ?? coord.longitude) ?? 0}`)
             .join(' ');
 
         if (!points) return null;
@@ -82,16 +88,16 @@ export const BlueprintMapView: React.FC<BlueprintMapViewProps> = ({
         } else if (plot.status === 'registry_pending') {
             fillColor = 'rgba(245, 158, 11, 0.4)';
             strokeColor = Colors.warning;
-        } else if (plot.status === 'reserved') {
-            fillColor = 'rgba(168, 85, 247, 0.4)';
-            strokeColor = '#A855F7';
+        } else if (plot.status === 'registry_done') {
+            fillColor = 'rgba(16, 185, 129, 0.4)';
+            strokeColor = '#10B981';
         }
 
         // Calculate center for text label roughly
         let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
         plot.boundaryCoordinates.forEach(c => {
-            const cx = c.x || c.latitude || 0;
-            const cy = c.y || c.longitude || 0;
+            const cx = (c.x ?? c.latitude ?? 0);
+            const cy = (c.y ?? c.longitude ?? 0);
             if (cx < minX) minX = cx;
             if (cx > maxX) maxX = cx;
             if (cy < minY) minY = cy;
@@ -101,13 +107,16 @@ export const BlueprintMapView: React.FC<BlueprintMapViewProps> = ({
         const centerY = (minY + maxY) / 2;
 
         return (
-            <React.Fragment key={plot.id}>
+            <G key={plot.id} pointerEvents="auto">
                 <Polygon
                     points={points}
                     fill={fillColor}
                     stroke={strokeColor}
                     strokeWidth="2"
-                    onPress={() => onPlotPress && onPlotPress(plot)}
+                    onPress={() => {
+                        console.log('[BlueprintMapView] Polygon pressed for plot:', plot.plotNumber);
+                        onPlotPress && onPlotPress(plot);
+                    }}
                 />
                 <SvgText
                     x={centerX}
@@ -120,7 +129,7 @@ export const BlueprintMapView: React.FC<BlueprintMapViewProps> = ({
                 >
                     {plot.plotNumber}
                 </SvgText>
-            </React.Fragment>
+            </G>
         );
     };
 
@@ -145,6 +154,7 @@ export const BlueprintMapView: React.FC<BlueprintMapViewProps> = ({
                         width="100%"
                         height="100%"
                         preserveAspectRatio="xMidYMid slice"
+                        pointerEvents="none"
                     />
                     {plots.map(renderPlot)}
                 </Svg>

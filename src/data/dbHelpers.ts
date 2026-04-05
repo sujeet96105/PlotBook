@@ -206,6 +206,60 @@ export async function updatePlot(
     await db.execute(`UPDATE plots SET ${sets.join(', ')} WHERE id = ?`, params);
 }
 
+/**
+ * Unified helper to update plot details AND buyer/allotment if needed.
+ */
+export async function updatePlotWithBuyer(
+    plotId: string | number,
+    plotData: { plotNumber?: string; areaSqFt?: number; status?: PlotStatusType; dimensions?: string; },
+    buyerData?: { name?: string; phone?: string; },
+): Promise<void> {
+    // 1) Update plot basic fields
+    await updatePlot(plotId, plotData);
+
+    // 2) Handle buyer/allotment if status is NOT 'available' and buyerData is provided
+    if (plotData.status && plotData.status !== 'available' && buyerData?.name && buyerData?.phone) {
+        // Find or create buyer
+        let buyerId: string;
+        const existingBuyer = await getUserByPhone(buyerData.phone);
+        if (existingBuyer) {
+            buyerId = existingBuyer.id;
+            // Optionally update name if it changed
+            if (buyerData.name && existingBuyer.name !== buyerData.name) {
+                await updateBuyer(buyerId, { name: buyerData.name });
+            }
+        } else {
+            // Check if they are already in 'buyers' table (legacy check)
+            const result = await db.execute('SELECT id FROM buyers WHERE phone = ?', [buyerData.phone]);
+            const rows = (result.rows as any[]) || [];
+            if (rows.length > 0) {
+                buyerId = str(rows[0].id);
+                if (buyerData.name) await updateBuyer(buyerId, { name: buyerData.name });
+            } else {
+                buyerId = await createBuyer({ name: buyerData.name, phone: buyerData.phone });
+            }
+        }
+
+        // Check for existing allotment
+        const allotment = await getAllotmentByPlot(plotId);
+        if (!allotment) {
+            // Create new allotment
+            await createAllotment(plotId, buyerId, new Date().toISOString().split('T')[0]);
+        } else if (allotment.buyerId !== buyerId) {
+            // Update buyer on the allotment if it changed
+            await db.execute('UPDATE allotments SET buyer_id = ? WHERE id = ?', [Number(buyerId), Number(allotment.id)]);
+        }
+    } else if (plotData.status === 'available') {
+        // If status reset to available, we might want to delete the allotment?
+        // For now, let's leave legacy data but logic usually handles it.
+        // Actually, dbHelpers.deleteAllotment resets status to available.
+        const allotment = await getAllotmentByPlot(plotId);
+        if (allotment) {
+            await deleteAllotment(allotment.id);
+        }
+    }
+}
+
 export async function deletePlot(id: string | number): Promise<void> {
     await db.execute('DELETE FROM plots WHERE id = ?', [Number(id)]);
 }
