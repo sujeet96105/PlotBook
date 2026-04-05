@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { Colors, Typography, Spacing, BorderRadius } from '../theme';
-import { getBuyers, createAllotment } from '../data/dbHelpers';
+import { getBuyers, createAllotment, createBuyer } from '../data/dbHelpers';
 import { Buyer } from '../types/types';
 import BottomSheet from './BottomSheet';
 
@@ -35,6 +35,9 @@ const AllotPlotSheet: React.FC<AllotPlotSheetProps> = ({
     const [notes, setNotes] = useState('');
     const [saving, setSaving] = useState(false);
     const [loading, setLoading] = useState(true);
+    const [isAddingNew, setIsAddingNew] = useState(false);
+    const [newName, setNewName] = useState('');
+    const [newPhone, setNewPhone] = useState('');
 
     // Default date to today
     useEffect(() => {
@@ -61,6 +64,9 @@ const AllotPlotSheet: React.FC<AllotPlotSheetProps> = ({
             setSelectedBuyer(null);
             setSearch('');
             setNotes('');
+            setIsAddingNew(false);
+            setNewName('');
+            setNewPhone('');
         }
     }, [visible, loadBuyers]);
 
@@ -71,8 +77,12 @@ const AllotPlotSheet: React.FC<AllotPlotSheetProps> = ({
     );
 
     const handleAllot = async () => {
-        if (!selectedBuyer) {
+        if (!isAddingNew && !selectedBuyer) {
             Alert.alert('Error', 'Please select a buyer.');
+            return;
+        }
+        if (isAddingNew && (!newName.trim() || !newPhone.trim())) {
+            Alert.alert('Error', 'Name and Phone are required for a new buyer.');
             return;
         }
         if (!allotmentDate) {
@@ -82,10 +92,32 @@ const AllotPlotSheet: React.FC<AllotPlotSheetProps> = ({
 
         try {
             setSaving(true);
-            await createAllotment(plotId, selectedBuyer.id, allotmentDate, notes || undefined);
+
+            let finalBuyerId = selectedBuyer?.id;
+            let finalBuyerName = selectedBuyer?.name;
+
+            // 1) If adding new, create buyer first (via updatePlotWithBuyer logic or direct call)
+            // Actually, I'll just use the existing createAllotment helper,
+            // but first I'll need to create the buyer if it's new.
+            if (isAddingNew) {
+                // Check if buyer with phone already exists first
+                const existing = buyers.find(b => b.phone === newPhone.trim());
+                if (existing) {
+                    finalBuyerId = existing.id;
+                    finalBuyerName = existing.name;
+                } else {
+                    finalBuyerId = await createBuyer({ name: newName.trim(), phone: newPhone.trim() });
+                    finalBuyerName = newName.trim();
+                }
+            }
+
+            if (!finalBuyerId) throw new Error('Buyer ID missing');
+
+            await createAllotment(plotId, finalBuyerId, allotmentDate, notes || undefined);
+
             Alert.alert(
                 'Plot Allotted',
-                `Plot has been allotted to ${selectedBuyer.name}. Registry progress tracking has been initiated.`,
+                `Plot has been allotted to ${finalBuyerName}. Registry progress tracking has been initiated.`,
             );
             onClose();
             onAllotted?.();
@@ -140,40 +172,78 @@ const AllotPlotSheet: React.FC<AllotPlotSheetProps> = ({
             <View style={styles.container}>
                 <Text style={styles.title}>Allot This Plot</Text>
 
-                {/* Buyer Search */}
-                <Text style={styles.label}>Select Buyer *</Text>
-                <TextInput
-                    style={styles.searchInput}
-                    placeholder="Search by name or phone..."
-                    placeholderTextColor={Colors.textTertiary}
-                    value={search}
-                    onChangeText={setSearch}
-                />
-
                 {/* Buyer List */}
-                {loading ? (
-                    <ActivityIndicator
-                        size="small"
-                        color={Colors.primary}
-                        style={styles.loader}
-                    />
-                ) : filteredBuyers.length > 0 ? (
-                    <FlatList
-                        data={filteredBuyers}
-                        renderItem={renderBuyerItem}
-                        keyExtractor={item => item.id}
-                        style={styles.buyerList}
-                        showsVerticalScrollIndicator={false}
-                        nestedScrollEnabled
-                    />
-                ) : (
-                    <View style={styles.emptyBuyers}>
-                        <Text style={styles.emptyText}>
-                            {buyers.length === 0
-                                ? 'No buyers yet. Add a buyer first.'
-                                : 'No buyers match your search.'}
-                        </Text>
+                {isAddingNew ? (
+                    <View style={styles.newBuyerForm}>
+                        <View style={styles.newBuyerHeader}>
+                            <Text style={styles.formSubtitle}>New Buyer Details</Text>
+                            <TouchableOpacity onPress={() => setIsAddingNew(false)}>
+                                <Text style={styles.cancelText}>Cancel</Text>
+                            </TouchableOpacity>
+                        </View>
+                        <TextInput
+                            style={styles.input}
+                            placeholder="Full Name"
+                            placeholderTextColor={Colors.textTertiary}
+                            value={newName}
+                            onChangeText={setNewName}
+                        />
+                        <TextInput
+                            style={styles.input}
+                            placeholder="Phone Number"
+                            placeholderTextColor={Colors.textTertiary}
+                            keyboardType="phone-pad"
+                            value={newPhone}
+                            onChangeText={setNewPhone}
+                        />
                     </View>
+                ) : (
+                    <>
+                        <View style={styles.buyerHeader}>
+                            <Text style={styles.label}>Select Buyer *</Text>
+                            <TouchableOpacity onPress={() => { setIsAddingNew(true); setSelectedBuyer(null); }}>
+                                <Text style={styles.addNewText}>+ Add New</Text>
+                            </TouchableOpacity>
+                        </View>
+                        <TextInput
+                            style={styles.searchInput}
+                            placeholder="Search by name or phone..."
+                            placeholderTextColor={Colors.textTertiary}
+                            value={search}
+                            onChangeText={setSearch}
+                        />
+
+                        {loading ? (
+                            <ActivityIndicator
+                                size="small"
+                                color={Colors.primary}
+                                style={styles.loader}
+                            />
+                        ) : filteredBuyers.length > 0 ? (
+                            <FlatList
+                                data={filteredBuyers}
+                                renderItem={renderBuyerItem}
+                                keyExtractor={item => item.id}
+                                style={styles.buyerList}
+                                showsVerticalScrollIndicator={false}
+                                nestedScrollEnabled
+                            />
+                        ) : (
+                            <View style={styles.emptyBuyers}>
+                                <Text style={styles.emptyText}>
+                                    {buyers.length === 0
+                                        ? 'No buyers yet.'
+                                        : 'No matching buyers.'}
+                                </Text>
+                                <TouchableOpacity
+                                    style={styles.emptyAddBtn}
+                                    onPress={() => { setIsAddingNew(true); setNewName(search); }}
+                                >
+                                    <Text style={styles.emptyAddText}>Add "{search || 'New Buyer'}"</Text>
+                                </TouchableOpacity>
+                            </View>
+                        )}
+                    </>
                 )}
 
                 {/* Date */}
@@ -199,17 +269,19 @@ const AllotPlotSheet: React.FC<AllotPlotSheetProps> = ({
 
                 {/* Submit */}
                 <TouchableOpacity
-                    style={[styles.allotBtn, !selectedBuyer && styles.allotBtnDisabled]}
+                    style={[styles.allotBtn, !(selectedBuyer || isAddingNew) && styles.allotBtnDisabled]}
                     onPress={handleAllot}
-                    disabled={!selectedBuyer || saving}
+                    disabled={!(selectedBuyer || isAddingNew) || saving}
                     activeOpacity={0.7}>
                     {saving ? (
                         <ActivityIndicator color={Colors.white} size="small" />
                     ) : (
                         <Text style={styles.allotBtnText}>
-                            {selectedBuyer
-                                ? `Allot to ${selectedBuyer.name}`
-                                : 'Select a Buyer'}
+                            {isAddingNew
+                                ? (newName ? `Allot to ${newName}` : 'Enter Buyer Details')
+                                : selectedBuyer
+                                    ? `Allot to ${selectedBuyer.name}`
+                                    : 'Select a Buyer'}
                         </Text>
                     )}
                 </TouchableOpacity>
@@ -323,6 +395,45 @@ const styles = StyleSheet.create({
     allotBtnText: {
         ...Typography.button,
         color: Colors.white,
+    },
+    buyerHeader: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+    },
+    addNewText: {
+        ...Typography.labelSmall,
+        color: Colors.primary,
+        fontWeight: 'bold',
+    },
+    newBuyerForm: {
+        gap: Spacing.sm,
+        paddingBottom: Spacing.sm,
+    },
+    newBuyerHeader: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+    },
+    formSubtitle: {
+        ...Typography.label,
+        color: Colors.textSecondary,
+    },
+    cancelText: {
+        ...Typography.labelSmall,
+        color: Colors.error,
+    },
+    emptyAddBtn: {
+        marginTop: Spacing.sm,
+        backgroundColor: Colors.primaryFaded,
+        paddingHorizontal: Spacing.lg,
+        paddingVertical: Spacing.xs,
+        borderRadius: BorderRadius.sm,
+    },
+    emptyAddText: {
+        ...Typography.labelSmall,
+        color: Colors.primary,
+        fontWeight: 'bold',
     },
 });
 

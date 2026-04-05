@@ -221,23 +221,18 @@ export async function updatePlotWithBuyer(
     if (plotData.status && plotData.status !== 'available' && buyerData?.name && buyerData?.phone) {
         // Find or create buyer
         let buyerId: string;
-        const existingBuyer = await getUserByPhone(buyerData.phone);
-        if (existingBuyer) {
-            buyerId = existingBuyer.id;
+        // Search in 'buyers' table, NOT 'users' table
+        const result = await db.execute('SELECT id, name FROM buyers WHERE phone = ?', [buyerData.phone]);
+        const rows = (result.rows as any[]) || [];
+
+        if (rows.length > 0) {
+            buyerId = str(rows[0].id);
             // Optionally update name if it changed
-            if (buyerData.name && existingBuyer.name !== buyerData.name) {
+            if (buyerData.name && rows[0].name !== buyerData.name) {
                 await updateBuyer(buyerId, { name: buyerData.name });
             }
         } else {
-            // Check if they are already in 'buyers' table (legacy check)
-            const result = await db.execute('SELECT id FROM buyers WHERE phone = ?', [buyerData.phone]);
-            const rows = (result.rows as any[]) || [];
-            if (rows.length > 0) {
-                buyerId = str(rows[0].id);
-                if (buyerData.name) await updateBuyer(buyerId, { name: buyerData.name });
-            } else {
-                buyerId = await createBuyer({ name: buyerData.name, phone: buyerData.phone });
-            }
+            buyerId = await createBuyer({ name: buyerData.name, phone: buyerData.phone });
         }
 
         // Check for existing allotment
