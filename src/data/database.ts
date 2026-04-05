@@ -9,7 +9,7 @@ export const db: DB = open({
 const SCHEMA_QUERIES = [
   `PRAGMA journal_mode = WAL;`,
   `PRAGMA foreign_keys = ON;`,
-  
+
   `CREATE TABLE IF NOT EXISTS users (
     id        INTEGER PRIMARY KEY AUTOINCREMENT,
     name      TEXT NOT NULL,
@@ -137,19 +137,26 @@ const SEED_QUERIES = [
 export const initDB = async (): Promise<void> => {
   try {
     console.log('[DB] Initializing Database...');
-    
+
     // Execute all schema creation queries
     for (const query of SCHEMA_QUERIES) {
       db.execute(query);
     }
-    
+
     console.log('[DB] Schema created successfully.');
 
     // Execute seed queries to populate initial data
     for (const query of SEED_QUERIES) {
       db.execute(query);
     }
-    
+
+    // Safely add dimensions column if not exists
+    try {
+      db.execute('ALTER TABLE plots ADD COLUMN dimensions TEXT;');
+    } catch (e) {
+      // column likely already exists
+    }
+
     console.log('[DB] Seed data populated successfully.');
 
   } catch (error) {

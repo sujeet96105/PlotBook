@@ -1,8 +1,9 @@
 import React from 'react';
-import {View, Text, StyleSheet} from 'react-native';
-import {createBottomTabNavigator} from '@react-navigation/bottom-tabs';
-import Svg, {Path, Rect, Circle} from 'react-native-svg';
-import {Colors, Typography, Shadows, Spacing} from '../theme';
+import { View, StyleSheet } from 'react-native';
+import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Path, Rect, Circle } from 'react-native-svg';
+import { Colors, Typography, Shadows, Spacing } from '../theme';
 import HomeStack from './HomeStack';
 import ColoniesStack from './ColoniesStack';
 import DocumentsStack from './DocumentsStack';
@@ -15,7 +16,7 @@ interface TabIconProps {
   icon: 'home' | 'grid' | 'folder' | 'person';
 }
 
-const TabIcon: React.FC<TabIconProps> = ({focused, icon}) => {
+const TabIcon: React.FC<TabIconProps> = ({ focused, icon }) => {
   const color = focused ? Colors.primary : Colors.textTertiary;
   const size = 22;
 
@@ -54,12 +55,17 @@ interface BottomTabNavigatorProps {
   onLogout: () => void;
 }
 
-const BottomTabNavigator: React.FC<BottomTabNavigatorProps> = ({onLogout}) => {
+const BottomTabNavigator: React.FC<BottomTabNavigatorProps> = ({ onLogout }) => {
+  const insets = useSafeAreaInsets();
+
   return (
     <Tab.Navigator
       screenOptions={{
         headerShown: false,
-        tabBarStyle: styles.tabBar,
+        tabBarStyle: [styles.tabBar, {
+          height: 60 + insets.bottom,
+          paddingBottom: insets.bottom + (insets.bottom > 0 ? 0 : 4)
+        }],
         tabBarActiveTintColor: Colors.primary,
         tabBarInactiveTintColor: Colors.textTertiary,
         tabBarLabelStyle: styles.tabLabel,
@@ -70,7 +76,7 @@ const BottomTabNavigator: React.FC<BottomTabNavigatorProps> = ({onLogout}) => {
         component={HomeStack}
         options={{
           tabBarLabel: 'Home',
-          tabBarIcon: ({focused}) => <TabIcon focused={focused} icon="home" />,
+          tabBarIcon: ({ focused }) => <TabIcon focused={focused} icon="home" />,
         }}
       />
       <Tab.Screen
@@ -78,7 +84,7 @@ const BottomTabNavigator: React.FC<BottomTabNavigatorProps> = ({onLogout}) => {
         component={ColoniesStack}
         options={{
           tabBarLabel: 'Colonies',
-          tabBarIcon: ({focused}) => <TabIcon focused={focused} icon="grid" />,
+          tabBarIcon: ({ focused }) => <TabIcon focused={focused} icon="grid" />,
         }}
       />
       <Tab.Screen
@@ -86,14 +92,14 @@ const BottomTabNavigator: React.FC<BottomTabNavigatorProps> = ({onLogout}) => {
         component={DocumentsStack}
         options={{
           tabBarLabel: 'Documents',
-          tabBarIcon: ({focused}) => <TabIcon focused={focused} icon="folder" />,
+          tabBarIcon: ({ focused }) => <TabIcon focused={focused} icon="folder" />,
         }}
       />
       <Tab.Screen
         name="ProfileTab"
         options={{
           tabBarLabel: 'Profile',
-          tabBarIcon: ({focused}) => <TabIcon focused={focused} icon="person" />,
+          tabBarIcon: ({ focused }) => <TabIcon focused={focused} icon="person" />,
         }}>
         {() => <ProfileScreen onLogout={onLogout} />}
       </Tab.Screen>
@@ -107,7 +113,6 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: Colors.borderLight,
     paddingTop: Spacing.xs,
-    height: 60,
     ...Shadows.tab,
   },
   tabLabel: {

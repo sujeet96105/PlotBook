@@ -1,4 +1,5 @@
-import React, {useState, useMemo} from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import {
   View,
   Text,
@@ -6,11 +7,13 @@ import {
   TouchableOpacity,
   TextInput,
   StyleSheet,
+  ActivityIndicator,
 } from 'react-native';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import Svg, {Path} from 'react-native-svg';
-import {Colors, Typography, Spacing, BorderRadius, Shadows} from '../theme';
-import {documents} from '../data/mockData';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Path } from 'react-native-svg';
+import { Colors, Typography, Spacing, BorderRadius, Shadows } from '../theme';
+import { getDocuments } from '../data/dbHelpers';
+import { PlotDocument } from '../types/types';
 import DocumentCard from '../components/DocumentCard';
 import FilterPills from '../components/FilterPills';
 import FAB from '../components/FAB';
@@ -30,17 +33,35 @@ const DocumentVaultScreen: React.FC = () => {
   const [showUploadSheet, setShowUploadSheet] = useState(false);
   const [docName, setDocName] = useState('');
   const [docType, setDocType] = useState('sale_deed');
+  const [allDocs, setAllDocs] = useState<PlotDocument[]>([]);
+  const [_loading, setLoading] = useState(true);
+
+  const loadDocs = useCallback(async () => {
+    try {
+      setLoading(true);
+      const docs = await getDocuments();
+      setAllDocs(docs);
+    } catch (error) {
+      console.error('[DocumentVault] Failed to load:', error);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => { loadDocs(); }, [loadDocs]),
+  );
 
   const filteredDocs = useMemo(() => {
-    if (activeFilter === 0) {return documents;}
+    if (activeFilter === 0) { return allDocs; }
     const filterLabel = DOC_FILTERS[activeFilter];
     const filterType = DOC_TYPE_MAP[filterLabel];
-    if (!filterType) {return documents;}
-    return documents.filter(d => d.type === filterType);
-  }, [activeFilter]);
+    if (!filterType) { return allDocs; }
+    return allDocs.filter(d => d.type === filterType);
+  }, [activeFilter, allDocs]);
 
   return (
-    <View style={[styles.container, {paddingTop: insets.top}]}>
+    <View style={[styles.container, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Documents</Text>

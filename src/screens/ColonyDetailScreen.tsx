@@ -1,4 +1,5 @@
-import React, {useState, useMemo} from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import {
   View,
   Text,
@@ -7,16 +8,19 @@ import {
   StyleSheet,
   TouchableOpacity,
   Dimensions,
+  ActivityIndicator,
+  Alert,
 } from 'react-native';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import Svg, {Path} from 'react-native-svg';
-import {Colors, Typography, Spacing, BorderRadius, Shadows} from '../theme';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Path } from 'react-native-svg';
+import { Colors, Typography, Spacing, BorderRadius, Shadows } from '../theme';
 import {
-  getColony,
-  getColonyPlots,
-  getColonyPartners,
-  getBuyer,
-} from '../data/mockData';
+  getColonyById,
+  getPlotsByColony,
+  getPartnersByColony,
+  getBuyerById,
+  deleteColony,
+} from '../data/dbHelpers';
 import TabBar from '../components/TabBar';
 import PlotCard from '../components/PlotCard';
 import FilterPills from '../components/FilterPills';
@@ -24,7 +28,9 @@ import PartnerCard from '../components/PartnerCard';
 import BottomSheet from '../components/BottomSheet';
 import StatusBadge from '../components/StatusBadge';
 import PlotMapView from '../components/PlotMapView';
-import {Plot} from '../types/types';
+import { BlueprintMapView } from '../components/BlueprintMapView';
+import EditColonySheet from '../components/EditColonySheet';
+import { Colony, Plot, Partner, Buyer } from '../types/types';
 
 interface ColonyDetailScreenProps {
   colonyId: string;
@@ -33,7 +39,7 @@ interface ColonyDetailScreenProps {
   onPartnerManagement: () => void;
 }
 
-const FILTERS = ['All', 'Available', 'Sold', 'Pending', 'Done'];
+const FILTERS = ['All', 'Available', 'Sold', 'Registry Pending', 'Registry Done'];
 
 const ColonyDetailScreen: React.FC<ColonyDetailScreenProps> = ({
   colonyId,
@@ -47,17 +53,51 @@ const ColonyDetailScreen: React.FC<ColonyDetailScreenProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedPlot, setSelectedPlot] = useState<Plot | null>(null);
   const [showBottomSheet, setShowBottomSheet] = useState(false);
+  const [showEditSheet, setShowEditSheet] = useState(false);
 
-  const colony = getColony(colonyId);
-  const allPlots = getColonyPlots(colonyId);
-  const partners = getColonyPartners(colonyId);
+  const [colony, setColony] = useState<Colony | null>(null);
+  const [allPlots, setAllPlots] = useState<Plot[]>([]);
+  const [partners, setPartners] = useState<Partner[]>([]);
+  const [buyersMap, setBuyersMap] = useState<Record<string, Buyer>>({});
+  const [loading, setLoading] = useState(true);
+
+  const loadData = useCallback(async () => {
+    try {
+      setLoading(true);
+      const [c, p, pt] = await Promise.all([
+        getColonyById(colonyId),
+        getPlotsByColony(colonyId),
+        getPartnersByColony(colonyId),
+      ]);
+      setColony(c);
+      setAllPlots(p);
+      setPartners(pt);
+
+      // Pre-fetch buyer info for plots that have buyers
+      const buyerIds = [...new Set(p.filter(pl => pl.buyerId).map(pl => pl.buyerId!))];
+      const buyers: Record<string, Buyer> = {};
+      for (const bid of buyerIds) {
+        const buyer = await getBuyerById(bid);
+        if (buyer) buyers[bid] = buyer;
+      }
+      setBuyersMap(buyers);
+    } catch (error) {
+      console.error('[ColonyDetail] Failed to load:', error);
+    } finally {
+      setLoading(false);
+    }
+  }, [colonyId]);
+
+  useFocusEffect(
+    useCallback(() => { loadData(); }, [loadData]),
+  );
 
   const filteredPlots = useMemo(() => {
     let result = allPlots;
 
     // Filter by status
     if (activeFilter > 0) {
-      const statusMap = ['', 'available', 'sold', 'pending', 'done'];
+      const statusMap = ['', 'available', 'sold', 'registry_pending', 'registry_done'];
       result = result.filter(p => p.status === statusMap[activeFilter]);
     }
 
@@ -67,17 +107,48 @@ const ColonyDetailScreen: React.FC<ColonyDetailScreenProps> = ({
       result = result.filter(
         p =>
           p.plotNumber.toLowerCase().includes(query) ||
-          (p.buyerId && getBuyer(p.buyerId)?.name.toLowerCase().includes(query)),
+          (p.buyerId && buyersMap[p.buyerId]?.name.toLowerCase().includes(query)),
       );
     }
 
     return result;
-  }, [allPlots, activeFilter, searchQuery]);
+  }, [allPlots, activeFilter, searchQuery, buyersMap]);
 
   const handlePlotPressOnMap = (plot: Plot) => {
     setSelectedPlot(plot);
     setShowBottomSheet(true);
   };
+
+  const handleDeleteColony = () => {
+    Alert.alert(
+      'Delete Colony',
+      `Are you sure you want to delete "${colony?.name}"? All associated plots and data will be permanently removed.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await deleteColony(colonyId);
+              onBack(); // navigate back
+            } catch (e) {
+              console.error('[ColonyDetail] Failed to delete', e);
+              Alert.alert('Error', 'Failed to delete colony.');
+            }
+          }
+        }
+      ]
+    );
+  };
+
+  if (loading) {
+    return (
+      <View style={[styles.container, { paddingTop: insets.top, justifyContent: 'center', alignItems: 'center' }]}>
+        <ActivityIndicator size="large" color={Colors.primary} />
+      </View>
+    );
+  }
 
   if (!colony) {
     return (
@@ -89,13 +160,23 @@ const ColonyDetailScreen: React.FC<ColonyDetailScreenProps> = ({
 
   const renderMapTab = () => (
     <View style={styles.mapContainer}>
-      <PlotMapView
-        plots={allPlots}
-        centerCoordinate={colony.centerCoordinate}
-        onPlotPress={handlePlotPressOnMap}
-        selectedPlotId={selectedPlot?.id}
-        showMeasurements
-      />
+      {colony.blueprintUrl ? (
+        <BlueprintMapView
+          imageUrl={colony.blueprintUrl}
+          imageWidth={colony.blueprintWidth || 1000}
+          imageHeight={colony.blueprintHeight || 1000}
+          plots={allPlots}
+          onPlotPress={handlePlotPressOnMap}
+        />
+      ) : (
+        <PlotMapView
+          plots={allPlots}
+          centerCoordinate={colony.centerCoordinate}
+          onPlotPress={handlePlotPressOnMap}
+          selectedPlotId={selectedPlot?.id}
+          showMeasurements
+        />
+      )}
 
       {/* Plot Bottom Sheet */}
       <BottomSheet
@@ -134,7 +215,7 @@ const ColonyDetailScreen: React.FC<ColonyDetailScreenProps> = ({
               <View style={styles.sheetBuyerRow}>
                 <Text style={styles.sheetInfoLabel}>Buyer</Text>
                 <Text style={styles.sheetInfoValue}>
-                  {getBuyer(selectedPlot.buyerId)?.name || 'Unknown'}
+                  {buyersMap[selectedPlot.buyerId]?.name || 'Unknown'}
                 </Text>
               </View>
             )}
@@ -190,6 +271,7 @@ const ColonyDetailScreen: React.FC<ColonyDetailScreenProps> = ({
             key={plot.id}
             plot={plot}
             onPress={() => onPlotPress(plot.id)}
+            buyerName={plot.buyerId ? buyersMap[plot.buyerId]?.name : undefined}
           />
         ))}
         {filteredPlots.length === 0 && (
@@ -228,7 +310,7 @@ const ColonyDetailScreen: React.FC<ColonyDetailScreenProps> = ({
   );
 
   return (
-    <View style={[styles.container, {paddingTop: insets.top}]}>
+    <View style={[styles.container, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity onPress={onBack} style={styles.backButton}>
@@ -248,7 +330,20 @@ const ColonyDetailScreen: React.FC<ColonyDetailScreenProps> = ({
           </Text>
           <Text style={styles.headerSubtitle}>{colony.location}</Text>
         </View>
-        <View style={{width: 40}} />
+        <View style={styles.headerActions}>
+          <TouchableOpacity onPress={() => setShowEditSheet(true)} style={styles.actionButton}>
+            <Svg width={20} height={20} viewBox="0 0 24 24" fill="none">
+              <Path d="M11 4H4C3.46957 4 2.96086 4.21071 2.58579 4.58579C2.21071 4.96086 2 5.46957 2 6V20C2 20.5304 2.21071 21.0391 2.58579 21.4142C2.96086 21.7893 3.46957 22 4 22H18C18.5304 22 19.0391 21.7893 19.4142 21.4142C19.7893 21.0391 20 20.5304 20 20V13" stroke={Colors.primary} strokeWidth={1.5} strokeLinecap="round" />
+              <Path d="M18.5 2.5C18.89 2.11 19.42 1.89 19.97 1.89C20.52 1.89 21.05 2.11 21.44 2.5C21.83 2.89 22.05 3.42 22.05 3.97C22.05 4.52 21.83 5.05 21.44 5.44L12 14.88L8 15.88L9 11.88L18.5 2.5Z" stroke={Colors.primary} strokeWidth={1.5} strokeLinecap="round" />
+            </Svg>
+          </TouchableOpacity>
+          <TouchableOpacity onPress={handleDeleteColony} style={styles.actionButton}>
+            <Svg width={20} height={20} viewBox="0 0 24 24" fill="none">
+              <Path d="M3 6H5H21" stroke={Colors.error} strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" />
+              <Path d="M19 6V20C19 20.5304 18.7893 21.0391 18.4142 21.4142C18.0391 21.7893 17.5304 22 17 22H7C6.46957 22 5.96086 21.7893 5.58579 21.4142C5.21071 21.0391 5 20.5304 5 20V6M8 6V4C8 3.46957 8.21071 2.96086 8.58579 2.58579C8.96086 2.21071 9.46957 2 10 2H14C14.5304 2 15.0391 2.21071 15.4142 2.58579C15.7893 2.96086 16 3.46957 16 4V6" stroke={Colors.error} strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" />
+            </Svg>
+          </TouchableOpacity>
+        </View>
       </View>
 
       <TabBar
@@ -260,6 +355,13 @@ const ColonyDetailScreen: React.FC<ColonyDetailScreenProps> = ({
       {activeTab === 0 && renderMapTab()}
       {activeTab === 1 && renderPlotsTab()}
       {activeTab === 2 && renderPartnersTab()}
+
+      <EditColonySheet
+        visible={showEditSheet}
+        onClose={() => setShowEditSheet(false)}
+        colony={colony}
+        onSaved={loadData}
+      />
     </View>
   );
 };
@@ -291,7 +393,23 @@ const styles = StyleSheet.create({
   },
   headerSubtitle: {
     ...Typography.caption,
-    marginTop: 1,
+    color: Colors.textSecondary,
+    marginTop: 2,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    width: 60,
+    justifyContent: 'flex-end',
+    gap: Spacing.xs,
+  },
+  actionButton: {
+    width: 32,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.surfaceDark,
+    borderRadius: BorderRadius.sm,
   },
   mapContainer: {
     flex: 1,

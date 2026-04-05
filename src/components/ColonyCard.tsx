@@ -10,7 +10,7 @@ interface ColonyCardProps {
 }
 
 const ColonyCard: React.FC<ColonyCardProps> = ({colony, onPress}) => {
-  const soldPercent =
+  // const soldPercent =
     colony.totalPlots > 0
       ? Math.round((colony.soldPlots / colony.totalPlots) * 100)
       : 0;

@@ -1,7 +1,7 @@
 import React, {useCallback} from 'react';
 import {View, Text, StyleSheet, Platform} from 'react-native';
 import MapView, {Polygon, Marker, PROVIDER_GOOGLE} from 'react-native-maps';
-import {Colors, Typography, Spacing, BorderRadius} from '../theme';
+import {Colors, Typography, Spacing} from '../theme';
 import {Plot, Coordinate} from '../types/types';
 import {getPlotStatusColors, PlotStatus} from '../theme/colors';
 import {

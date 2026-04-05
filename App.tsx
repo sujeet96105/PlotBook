@@ -4,10 +4,11 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import {StatusBar, ActivityIndicator, View, Text} from 'react-native';
-import {SafeAreaProvider} from 'react-native-safe-area-context';
+import { StatusBar, ActivityIndicator, View, Text } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import AppNavigator from './src/navigation/AppNavigator';
 import { initDB } from './src/data/database';
+import { AuthProvider } from './src/data/AuthContext';
 
 function App() {
   const [dbStatus, setDbStatus] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -45,7 +46,9 @@ function App() {
         backgroundColor="#FAF7F2"
         translucent={false}
       />
-      <AppNavigator />
+      <AuthProvider>
+        <AppNavigator />
+      </AuthProvider>
     </SafeAreaProvider>
   );
 }

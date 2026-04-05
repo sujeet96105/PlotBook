@@ -1,18 +1,17 @@
 import React from 'react';
-import {View, Text, TouchableOpacity, StyleSheet} from 'react-native';
-import Svg, {Path} from 'react-native-svg';
-import {Colors, Typography, BorderRadius, Spacing, Shadows} from '../theme';
-import {Plot} from '../types/types';
-import {buyers} from '../data/mockData';
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
+import { Colors, Typography, BorderRadius, Spacing, Shadows } from '../theme';
+import { Plot } from '../types/types';
 import StatusBadge from './StatusBadge';
 
 interface PlotCardProps {
   plot: Plot;
   onPress: () => void;
+  buyerName?: string;
 }
 
-const PlotCard: React.FC<PlotCardProps> = ({plot, onPress}) => {
-  const buyer = plot.buyerId ? buyers[plot.buyerId] : null;
+const PlotCard: React.FC<PlotCardProps> = ({ plot, onPress, buyerName }) => {
 
   return (
     <TouchableOpacity
@@ -27,8 +26,8 @@ const PlotCard: React.FC<PlotCardProps> = ({plot, onPress}) => {
 
       <View style={styles.centerSection}>
         <Text style={styles.plotLabel}>Plot {plot.plotNumber}</Text>
-        {buyer ? (
-          <Text style={styles.buyerName}>{buyer.name}</Text>
+        {buyerName ? (
+          <Text style={styles.buyerName}>{buyerName}</Text>
         ) : (
           <Text style={styles.available}>Available</Text>
         )}

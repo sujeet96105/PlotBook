@@ -1,9 +1,11 @@
 export interface Coordinate {
-  latitude: number;
-  longitude: number;
+  latitude?: number;
+  longitude?: number;
+  x?: number;
+  y?: number;
 }
 
-export type PlotStatusType = 'available' | 'sold' | 'pending' | 'done';
+export type PlotStatusType = 'available' | 'reserved' | 'sold' | 'registry_pending' | 'registry_done';
 
 export interface Colony {
   id: string;
@@ -17,6 +19,9 @@ export interface Colony {
   description?: string;
   centerCoordinate: Coordinate;
   boundaryCoordinates?: Coordinate[];
+  blueprintUrl?: string;
+  blueprintWidth?: number;
+  blueprintHeight?: number;
   createdAt: string;
 }
 
@@ -26,12 +31,31 @@ export interface Plot {
   plotNumber: string;
   status: PlotStatusType;
   areaSqFt: number;
+  dimensions?: string;
   boundaryCoordinates: Coordinate[];
   buyerId?: string;
   allotmentDate?: string;
   registrySteps?: RegistryStep[];
   documents?: PlotDocument[];
   notes?: Note[];
+}
+
+export interface Allotment {
+  id: string;
+  plotId: string;
+  buyerId: string;
+  allotmentDate: string;
+  notes?: string;
+  createdAt?: string;
+}
+
+export interface BuyerNote {
+  id: string;
+  allotmentId: string;
+  notedById: string;
+  notedByName?: string;
+  note: string;
+  createdAt: string;
 }
 
 export interface Buyer {
@@ -86,11 +110,11 @@ export interface User {
 export type RootStackParamList = {
   Login: undefined;
   Main: undefined;
-  ColonyDetail: {colonyId: string};
-  PlotDetail: {plotId: string; colonyId: string};
-  RegistryProgress: {plotId: string; colonyId: string};
+  ColonyDetail: { colonyId: string };
+  PlotDetail: { plotId: string; colonyId: string };
+  RegistryProgress: { plotId: string; colonyId: string };
   AddColony: undefined;
-  PartnerManagement: {colonyId: string};
+  PartnerManagement: { colonyId: string };
 };
 
 export type BottomTabParamList = {

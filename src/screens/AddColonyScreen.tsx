@@ -18,7 +18,9 @@ import { launchImageLibrary } from 'react-native-image-picker';
 import RNFS from 'react-native-fs';
 import { Colors, Typography, BorderRadius, Spacing, Shadows } from '../theme';
 import StepIndicator from '../components/StepIndicator';
+import { BlueprintMapView } from '../components/BlueprintMapView';
 import { db } from '../data/database';
+import { extractPlotsFromBlueprint } from '../services/aiVision';
 
 interface AddColonyScreenProps {
   onBack: () => void;
@@ -30,6 +32,7 @@ interface ManualPlot {
   length: string;
   width: string;
   unit: 'feet' | 'meter';
+  boundaryCoordinates?: { x: number; y: number }[];
 }
 
 const AddColonyScreen: React.FC<AddColonyScreenProps> = ({ onBack, onSave }) => {
@@ -45,6 +48,8 @@ const AddColonyScreen: React.FC<AddColonyScreenProps> = ({ onBack, onSave }) => 
   const [analyzing, setAnalyzing] = useState(false);
   const [aiToggle, setAiToggle] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [mapImageWidth, setMapImageWidth] = useState(1000);
+  const [mapImageHeight, setMapImageHeight] = useState(1000);
 
   // Plot management
   const [plots, setPlots] = useState<ManualPlot[]>([]);
@@ -133,6 +138,8 @@ const AddColonyScreen: React.FC<AddColonyScreenProps> = ({ onBack, onSave }) => 
 
             setMapImageUri(sourceUri);
             setSavedMapPath(destPath);
+            setMapImageWidth(asset.width || 1000);
+            setMapImageHeight(asset.height || 1000);
             setMapUploaded(true);
             console.log('[Map] Saved to:', destPath);
           } catch (err: any) {
@@ -147,13 +154,25 @@ const AddColonyScreen: React.FC<AddColonyScreenProps> = ({ onBack, onSave }) => 
     }
   };
 
-  const handleAnalyzeMap = () => {
+  const handleAnalyzeMap = async () => {
+    if (!aiToggle) {
+      setCurrentStep(2);
+      return;
+    }
+
     setAnalyzing(true);
     startPulse();
-    setTimeout(() => {
+    try {
+      const extracted = await extractPlotsFromBlueprint(savedMapPath || '', mapImageWidth, mapImageHeight);
+      setPlots(extracted.map(p => ({
+        ...p,
+      })));
+    } catch (e) {
+      console.log('AI Failed', e);
+    } finally {
       setAnalyzing(false);
       setCurrentStep(2);
-    }, 2500);
+    }
   };
 
   const handleOpenAddPlotModal = () => {
@@ -210,14 +229,16 @@ const AddColonyScreen: React.FC<AddColonyScreenProps> = ({ onBack, onSave }) => 
       const areaValue = totalArea ? parseFloat(totalArea) || null : null;
 
       const colonyResult = await db.execute(
-        `INSERT INTO colonies (name, location, description, total_area, map_image_path, created_by)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO colonies (name, location, description, total_area, map_image_path, map_width, map_height, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           colonyName.trim(),
           location.trim(),
           description.trim() || null,
           areaValue,
           savedMapPath,
+          mapImageWidth,
+          mapImageHeight,
           1, // created_by — placeholder user id until auth is wired
         ],
       );
@@ -246,10 +267,18 @@ const AddColonyScreen: React.FC<AddColonyScreenProps> = ({ onBack, onSave }) => 
           areaSqFt = areaSqFt * 10.764;
         }
 
+        const dimensionsStr = `${l}x${w} ${plot.unit}`;
+
         await db.execute(
-          `INSERT INTO plots (colony_id, plot_number, area_sqft, status)
-           VALUES (?, ?, ?, 'available')`,
-          [colonyId, plot.plotNumber, areaSqFt],
+          `INSERT INTO plots (colony_id, plot_number, area_sqft, status, dimensions, polygon_coords)
+           VALUES (?, ?, ?, 'available', ?, ?)`,
+          [
+            colonyId,
+            plot.plotNumber,
+            areaSqFt,
+            dimensionsStr,
+            plot.boundaryCoordinates ? JSON.stringify(plot.boundaryCoordinates) : null
+          ],
         );
       }
 
@@ -464,6 +493,24 @@ const AddColonyScreen: React.FC<AddColonyScreenProps> = ({ onBack, onSave }) => 
           ? `${plots.length} plot(s) added. Tap to remove or add more.`
           : 'No plots added yet. Add plots manually.'}
       </Text>
+
+      {plots.length > 0 && mapUploaded && savedMapPath ? (
+        <View style={{ height: 350, marginVertical: 16, borderRadius: BorderRadius.md, overflow: 'hidden' }}>
+          <BlueprintMapView
+            imageUrl={savedMapPath}
+            imageWidth={mapImageWidth}
+            imageHeight={mapImageHeight}
+            plots={plots.map((p, idx) => ({
+              id: String(idx),
+              colonyId: 'preview',
+              plotNumber: p.plotNumber,
+              status: 'available',
+              areaSqFt: 0,
+              boundaryCoordinates: p.boundaryCoordinates || [],
+            } as any))}
+          />
+        </View>
+      ) : null}
 
       {/* Plot grid from manually added plots */}
       {plots.length > 0 && (

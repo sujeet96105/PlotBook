@@ -1,6 +1,6 @@
 import React from 'react';
 import {View, Text, TouchableOpacity, StyleSheet} from 'react-native';
-import Svg, {Path, Rect} from 'react-native-svg';
+import Svg, {Path} from 'react-native-svg';
 import {Colors, Typography, BorderRadius, Spacing, Shadows} from '../theme';
 import {PlotDocument} from '../types/types';
 

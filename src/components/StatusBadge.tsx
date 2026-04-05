@@ -1,6 +1,6 @@
 import React from 'react';
 import {View, Text, StyleSheet} from 'react-native';
-import {Colors, Typography, BorderRadius, Spacing} from '../theme';
+import {Typography, BorderRadius, Spacing} from '../theme';
 import {PlotStatusType} from '../types/types';
 import {getPlotStatusColors} from '../theme/colors';
 

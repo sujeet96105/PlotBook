@@ -1,5 +1,5 @@
-import {Platform, ViewStyle} from 'react-native';
-import {Colors} from './colors';
+import { Platform, ViewStyle } from 'react-native';
+import { Colors } from './colors';
 
 export const Spacing = {
   xs: 4,
@@ -20,13 +20,14 @@ export const BorderRadius = {
   xl: 20,
   xxl: 24,
   full: 999,
+  pill: 9999,
 };
 
 export const Shadows: Record<string, ViewStyle> = {
   card: Platform.select({
     ios: {
       shadowColor: Colors.shadow,
-      shadowOffset: {width: 0, height: 2},
+      shadowOffset: { width: 0, height: 2 },
       shadowOpacity: 1,
       shadowRadius: 8,
     },
@@ -39,7 +40,7 @@ export const Shadows: Record<string, ViewStyle> = {
   cardElevated: Platform.select({
     ios: {
       shadowColor: Colors.shadow,
-      shadowOffset: {width: 0, height: 4},
+      shadowOffset: { width: 0, height: 4 },
       shadowOpacity: 1,
       shadowRadius: 16,
     },
@@ -52,7 +53,7 @@ export const Shadows: Record<string, ViewStyle> = {
   fab: Platform.select({
     ios: {
       shadowColor: Colors.primaryDark,
-      shadowOffset: {width: 0, height: 4},
+      shadowOffset: { width: 0, height: 4 },
       shadowOpacity: 0.3,
       shadowRadius: 8,
     },
@@ -65,7 +66,7 @@ export const Shadows: Record<string, ViewStyle> = {
   bottomSheet: Platform.select({
     ios: {
       shadowColor: Colors.shadow,
-      shadowOffset: {width: 0, height: -4},
+      shadowOffset: { width: 0, height: -4 },
       shadowOpacity: 1,
       shadowRadius: 16,
     },
@@ -78,7 +79,7 @@ export const Shadows: Record<string, ViewStyle> = {
   tab: Platform.select({
     ios: {
       shadowColor: Colors.shadow,
-      shadowOffset: {width: 0, height: -1},
+      shadowOffset: { width: 0, height: -1 },
       shadowOpacity: 1,
       shadowRadius: 4,
     },

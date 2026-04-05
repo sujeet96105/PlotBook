@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useState, useCallback } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import {
   View,
   Text,
@@ -6,12 +7,26 @@ import {
   TouchableOpacity,
   StyleSheet,
   Linking,
+  ActivityIndicator,
+  Alert,
 } from 'react-native';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import Svg, {Path, Circle} from 'react-native-svg';
-import {Colors, Typography, Spacing, BorderRadius, Shadows} from '../theme';
-import {getPlot, getBuyer, getColony} from '../data/mockData';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Path, Circle } from 'react-native-svg';
+import { Colors, Typography, Spacing, BorderRadius, Shadows } from '../theme';
+import {
+  getPlotById,
+  getBuyerById,
+  getColonyById,
+  getAllotmentByPlot,
+  getRegistryProgress,
+  getDocuments,
+  getNotesByAllotment,
+  addNote,
+} from '../data/dbHelpers';
 import StatusBadge from '../components/StatusBadge';
+import AllotPlotSheet from '../components/AllotPlotSheet';
+import EditPlotSheet from '../components/EditPlotSheet';
+import { Plot, Buyer, Colony, RegistryStep, PlotDocument, BuyerNote } from '../types/types';
 
 interface PlotDetailScreenProps {
   plotId: string;
@@ -27,9 +42,72 @@ const PlotDetailScreen: React.FC<PlotDetailScreenProps> = ({
   onRegistryPress,
 }) => {
   const insets = useSafeAreaInsets();
-  const plot = getPlot(plotId);
-  const colony = getColony(colonyId);
-  const buyer = plot?.buyerId ? getBuyer(plot.buyerId) : null;
+  const [plot, setPlot] = useState<Plot | null>(null);
+  const [colony, setColony] = useState<Colony | null>(null);
+  const [buyer, setBuyer] = useState<Buyer | null>(null);
+  const [registrySteps, setRegistrySteps] = useState<RegistryStep[]>([]);
+  const [docs, setDocs] = useState<PlotDocument[]>([]);
+  const [buyerNotes, setBuyerNotes] = useState<BuyerNote[]>([]);
+  const [allotmentId, setAllotmentId] = useState<string | null>(null);
+  const [showAllotSheet, setShowAllotSheet] = useState(false);
+  const [showEditPlotSheet, setShowEditPlotSheet] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  const loadData = useCallback(async () => {
+    try {
+      setLoading(true);
+      const [p, c] = await Promise.all([
+        getPlotById(plotId),
+        getColonyById(colonyId),
+      ]);
+      setPlot(p);
+      setColony(c);
+
+      if (p?.buyerId) {
+        const b = await getBuyerById(p.buyerId);
+        setBuyer(b);
+      }
+
+      // Load allotment → registry progress → buyer notes
+      const allotment = await getAllotmentByPlot(plotId);
+      if (allotment) {
+        setAllotmentId(allotment.id);
+        const [steps, notes] = await Promise.all([
+          getRegistryProgress(allotment.id),
+          getNotesByAllotment(allotment.id),
+        ]);
+        setRegistrySteps(steps);
+        setBuyerNotes(notes);
+        if (p) {
+          p.allotmentDate = allotment.allotmentDate;
+        }
+      } else {
+        setAllotmentId(null);
+        setRegistrySteps([]);
+        setBuyerNotes([]);
+      }
+
+      // Load documents
+      const plotDocs = await getDocuments({ plotId: Number(plotId) });
+      setDocs(plotDocs);
+    } catch (error) {
+      console.error('[PlotDetail] Failed to load:', error);
+    } finally {
+      setLoading(false);
+    }
+  }, [plotId, colonyId]);
+
+  useFocusEffect(
+    useCallback(() => { loadData(); }, [loadData]),
+  );
+
+  if (loading) {
+    return (
+      <View style={[styles.container, { paddingTop: insets.top, justifyContent: 'center', alignItems: 'center' }]}>
+        <ActivityIndicator size="large" color={Colors.primary} />
+      </View>
+    );
+  }
 
   if (!plot || !colony) {
     return (
@@ -39,7 +117,6 @@ const PlotDetailScreen: React.FC<PlotDetailScreenProps> = ({
     );
   }
 
-  const registrySteps = plot.registrySteps || [];
   const completedSteps = registrySteps.filter(s => s.status === 'done').length;
   const totalSteps = registrySteps.length || 5;
   const registryProgress = Math.round((completedSteps / totalSteps) * 100);
@@ -48,8 +125,38 @@ const PlotDetailScreen: React.FC<PlotDetailScreenProps> = ({
     Linking.openURL(`tel:${phoneNumber.replace(/\s/g, '')}`);
   };
 
+  const handleAddNote = () => {
+    if (!allotmentId) {
+      Alert.alert('Not Available', 'Notes can only be added to allotted plots.');
+      return;
+    }
+    Alert.prompt(
+      'Add Note',
+      'Enter your note for this allotment:',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Save',
+          onPress: async (text?: string) => {
+            if (text && text.trim()) {
+              try {
+                // TODO: Replace '1' with actual user ID from AuthContext in Phase 5
+                await addNote(allotmentId, '1', text.trim());
+                await loadData();
+              } catch (error) {
+                console.error('[PlotDetail] Failed to add note:', error);
+                Alert.alert('Error', 'Failed to add note.');
+              }
+            }
+          },
+        },
+      ],
+      'plain-text',
+    );
+  };
+
   return (
-    <View style={[styles.container, {paddingTop: insets.top}]}>
+    <View style={[styles.container, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity onPress={onBack} style={styles.backButton}>
@@ -161,7 +268,7 @@ const PlotDetailScreen: React.FC<PlotDetailScreenProps> = ({
                 <View
                   style={[
                     styles.progressBarFill,
-                    {width: `${registryProgress}%`},
+                    { width: `${registryProgress}%` },
                   ]}
                 />
               </View>
@@ -173,14 +280,14 @@ const PlotDetailScreen: React.FC<PlotDetailScreenProps> = ({
         )}
 
         {/* Documents Card */}
-        {plot.documents && plot.documents.length > 0 && (
+        {docs.length > 0 && (
           <View style={styles.card}>
             <View style={styles.sectionHeader}>
               <Text style={styles.cardTitle}>Documents</Text>
               <Text style={styles.viewAllText}>View all</Text>
             </View>
             <View style={styles.docRow}>
-              {plot.documents.slice(0, 3).map(doc => (
+              {docs.slice(0, 3).map(doc => (
                 <View key={doc.id} style={styles.docThumb}>
                   <Svg width={24} height={24} viewBox="0 0 24 24" fill="none">
                     <Path
@@ -205,18 +312,33 @@ const PlotDetailScreen: React.FC<PlotDetailScreenProps> = ({
           </View>
         )}
 
-        {/* Notes Card */}
-        {plot.notes && plot.notes.length > 0 && (
+        {/* Allot Plot Button — only for available plots */}
+        {plot.status === 'available' && (
+          <TouchableOpacity
+            style={styles.allotButton}
+            onPress={() => setShowAllotSheet(true)}
+            activeOpacity={0.7}>
+            <Svg width={20} height={20} viewBox="0 0 24 24" fill="none">
+              <Path d="M16 21V19C16 16.79 14.21 15 12 15H5C2.79 15 1 16.79 1 19V21" stroke={Colors.white} strokeWidth={1.5} strokeLinecap="round" />
+              <Circle cx="8.5" cy="7" r="4" stroke={Colors.white} strokeWidth={1.5} />
+              <Path d="M20 8V14M17 11H23" stroke={Colors.white} strokeWidth={1.5} strokeLinecap="round" />
+            </Svg>
+            <Text style={styles.allotButtonText}>Allot This Plot</Text>
+          </TouchableOpacity>
+        )}
+
+        {/* Buyer Notes Card */}
+        {buyerNotes.length > 0 && (
           <View style={styles.card}>
             <View style={styles.sectionHeader}>
               <Text style={styles.cardTitle}>Notes</Text>
-              <Text style={styles.viewAllText}>View all</Text>
+              <Text style={styles.viewAllText}>{buyerNotes.length} notes</Text>
             </View>
-            {plot.notes.slice(0, 2).map(note => (
+            {buyerNotes.slice(0, 3).map(note => (
               <View key={note.id} style={styles.noteItem}>
-                <Text style={styles.noteText}>{note.text}</Text>
+                <Text style={styles.noteText}>{note.note}</Text>
                 <Text style={styles.noteMeta}>
-                  {note.date} · {note.author}
+                  {note.createdAt?.split('T')[0] || '—'} · {note.notedByName || 'Unknown'}
                 </Text>
               </View>
             ))}
@@ -225,9 +347,10 @@ const PlotDetailScreen: React.FC<PlotDetailScreenProps> = ({
       </ScrollView>
 
       {/* Bottom Actions */}
-      <View style={[styles.bottomActions, {paddingBottom: insets.bottom + Spacing.md}]}>
+      <View style={[styles.bottomActions, { paddingBottom: insets.bottom + Spacing.md }]}>
         <TouchableOpacity
           style={styles.editButton}
+          onPress={() => setShowEditPlotSheet(true)}
           activeOpacity={0.7}>
           <Svg width={16} height={16} viewBox="0 0 24 24" fill="none">
             <Path
@@ -246,7 +369,9 @@ const PlotDetailScreen: React.FC<PlotDetailScreenProps> = ({
           <Text style={styles.editButtonText}>Edit</Text>
         </TouchableOpacity>
         <TouchableOpacity
-          style={styles.noteButton}
+          style={[styles.noteButton, !allotmentId && styles.noteButtonDisabled]}
+          onPress={handleAddNote}
+          disabled={!allotmentId}
           activeOpacity={0.7}>
           <Svg width={16} height={16} viewBox="0 0 24 24" fill="none">
             <Path
@@ -259,6 +384,22 @@ const PlotDetailScreen: React.FC<PlotDetailScreenProps> = ({
           <Text style={styles.noteButtonText}>Add Note</Text>
         </TouchableOpacity>
       </View>
+
+      {/* Allot Plot Sheet */}
+      <AllotPlotSheet
+        visible={showAllotSheet}
+        onClose={() => setShowAllotSheet(false)}
+        plotId={plotId}
+        onAllotted={() => loadData()}
+      />
+
+      {/* Edit Plot Sheet */}
+      <EditPlotSheet
+        visible={showEditPlotSheet}
+        onClose={() => setShowEditPlotSheet(false)}
+        plot={plot}
+        onSaved={() => loadData()}
+      />
     </View>
   );
 };
@@ -463,6 +604,23 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.primary,
   },
   noteButtonText: {
+    ...Typography.button,
+    color: Colors.white,
+  },
+  noteButtonDisabled: {
+    backgroundColor: Colors.disabled,
+  },
+  allotButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.sm,
+    backgroundColor: Colors.primary,
+    borderRadius: BorderRadius.lg,
+    paddingVertical: Spacing.lg,
+    marginBottom: Spacing.md,
+  },
+  allotButtonText: {
     ...Typography.button,
     color: Colors.white,
   },

@@ -9,6 +9,7 @@ export const Colors = {
   background: '#FAF7F2',
   surface: '#FFFFFF',
   surfaceElevated: '#FFFFFF',
+  surfaceDark: '#F4EFEB',
 
   // Text
   textPrimary: '#2C1A0E',
@@ -27,6 +28,7 @@ export const Colors = {
   successDark: '#2E7D32',
   warning: '#D4A017',
   danger: '#B03A2E',
+  error: '#B03A2E',
 
   // Plot Status
   plotAvailableFill: '#E8F5E9',
@@ -57,7 +59,7 @@ export const Colors = {
   transparent: 'transparent',
 };
 
-export type PlotStatus = 'available' | 'sold' | 'pending' | 'done';
+export type PlotStatus = 'available' | 'reserved' | 'sold' | 'registry_pending' | 'registry_done';
 
 export const getPlotStatusColors = (status: PlotStatus) => {
   switch (status) {
@@ -69,6 +71,14 @@ export const getPlotStatusColors = (status: PlotStatus) => {
         mapStroke: Colors.mapAvailableStroke,
         label: 'Available',
       };
+    case 'reserved':
+      return {
+        fill: Colors.plotPendingFill,
+        border: Colors.plotPendingBorder,
+        mapFill: Colors.mapPending,
+        mapStroke: Colors.mapPendingStroke,
+        label: 'Reserved',
+      };
     case 'sold':
       return {
         fill: Colors.plotSoldFill,
@@ -77,7 +87,7 @@ export const getPlotStatusColors = (status: PlotStatus) => {
         mapStroke: Colors.mapSoldStroke,
         label: 'Sold',
       };
-    case 'pending':
+    case 'registry_pending':
       return {
         fill: Colors.plotPendingFill,
         border: Colors.plotPendingBorder,
@@ -85,13 +95,21 @@ export const getPlotStatusColors = (status: PlotStatus) => {
         mapStroke: Colors.mapPendingStroke,
         label: 'Registry Pending',
       };
-    case 'done':
+    case 'registry_done':
       return {
         fill: Colors.plotDoneFill,
         border: Colors.plotDoneBorder,
         mapFill: Colors.mapDone,
         mapStroke: Colors.mapDoneStroke,
         label: 'Registry Done',
+      };
+    default:
+      return {
+        fill: Colors.plotAvailableFill,
+        border: Colors.plotAvailableBorder,
+        mapFill: Colors.mapAvailable,
+        mapStroke: Colors.mapAvailableStroke,
+        label: 'Unknown',
       };
   }
 };

@@ -1,4 +1,4 @@
-import React, {useState, useEffect, useCallback} from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -9,23 +9,24 @@ import {
   Platform,
   Animated,
 } from 'react-native';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import Svg, {Path, Rect, Line, G} from 'react-native-svg';
-import {Colors, Typography, BorderRadius, Spacing, Shadows} from '../theme';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Path, Line, G } from 'react-native-svg';
+import { Colors, Typography, BorderRadius, Spacing, Shadows } from '../theme';
 import PlotBookLogo from '../components/PlotBookLogo';
 import OTPInput from '../components/OTPInput';
+import { useAuth } from '../data/AuthContext';
+import { getUserByPhone, createUser } from '../data/dbHelpers';
 
-interface LoginScreenProps {
-  onLogin: () => void;
-}
+interface LoginScreenProps { }
 
-const LoginScreen: React.FC<LoginScreenProps> = ({onLogin}) => {
+const LoginScreen: React.FC<LoginScreenProps> = () => {
   const insets = useSafeAreaInsets();
   const [phone, setPhone] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [otp, setOtp] = useState('');
   const [resendTimer, setResendTimer] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
+  const { login } = useAuth();
 
   const fadeAnim = React.useRef(new Animated.Value(0)).current;
   const slideAnim = React.useRef(new Animated.Value(30)).current;
@@ -56,7 +57,7 @@ const LoginScreen: React.FC<LoginScreenProps> = ({onLogin}) => {
   }, [resendTimer]);
 
   const handleSendOTP = useCallback(() => {
-    if (phone.length < 10) {return;}
+    if (phone.length < 10) { return; }
     setIsLoading(true);
     setTimeout(() => {
       setOtpSent(true);
@@ -65,23 +66,34 @@ const LoginScreen: React.FC<LoginScreenProps> = ({onLogin}) => {
     }, 1000);
   }, [phone]);
 
-  const handleVerifyOTP = useCallback(() => {
-    if (otp.length < 6) {return;}
+  const handleVerifyOTP = useCallback(async () => {
+    if (otp.length < 6) { return; }
     setIsLoading(true);
-    setTimeout(() => {
+    try {
+      let user = await getUserByPhone(phone);
+      let userId: string;
+      if (user) {
+        userId = user.id;
+      } else {
+        userId = await createUser('User ' + phone.slice(-4), phone);
+      }
+      await login(userId);
+    } catch (error) {
+      console.error('[Login] Failed to verify OTP or login', error);
+      // fallback in case of error could remain here
+    } finally {
       setIsLoading(false);
-      onLogin();
-    }, 800);
-  }, [otp, onLogin]);
+    }
+  }, [otp, phone, login]);
 
   const handleResendOTP = useCallback(() => {
-    if (resendTimer > 0) {return;}
+    if (resendTimer > 0) { return; }
     setResendTimer(30);
   }, [resendTimer]);
 
   return (
     <KeyboardAvoidingView
-      style={[styles.container, {paddingTop: insets.top, paddingBottom: insets.bottom}]}
+      style={[styles.container, { paddingTop: insets.top, paddingBottom: insets.bottom }]}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       {/* Background grid pattern */}
       <View style={styles.gridPattern}>
@@ -116,7 +128,7 @@ const LoginScreen: React.FC<LoginScreenProps> = ({onLogin}) => {
       <Animated.View
         style={[
           styles.content,
-          {opacity: fadeAnim, transform: [{translateY: slideAnim}]},
+          { opacity: fadeAnim, transform: [{ translateY: slideAnim }] },
         ]}>
         {/* Logo + Tagline */}
         <View style={styles.logoSection}>

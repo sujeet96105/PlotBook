@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useState, useCallback } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import {
   View,
   Text,
@@ -6,13 +7,22 @@ import {
   TouchableOpacity,
   StyleSheet,
   Alert,
+  ActivityIndicator,
 } from 'react-native';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import Svg, {Path} from 'react-native-svg';
-import {Colors, Typography, Spacing, BorderRadius, Shadows} from '../theme';
-import {getPlot, getBuyer} from '../data/mockData';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Path } from 'react-native-svg';
+import { Colors, Typography, Spacing, BorderRadius, Shadows } from '../theme';
+import {
+  getPlotById,
+  getBuyerById,
+  getAllotmentByPlot,
+  getRegistryProgress,
+  updateRegistryStep,
+  checkAndUpdateRegistryCompletion,
+} from '../data/dbHelpers';
 import ProgressRing from '../components/ProgressRing';
 import TimelineStep from '../components/TimelineStep';
+import { Plot, Buyer, RegistryStep } from '../types/types';
 
 interface RegistryProgressScreenProps {
   plotId: string;
@@ -25,8 +35,80 @@ const RegistryProgressScreen: React.FC<RegistryProgressScreenProps> = ({
   onBack,
 }) => {
   const insets = useSafeAreaInsets();
-  const plot = getPlot(plotId);
-  const buyer = plot?.buyerId ? getBuyer(plot.buyerId) : null;
+  const [plot, setPlot] = useState<Plot | null>(null);
+  const [buyer, setBuyer] = useState<Buyer | null>(null);
+  const [registrySteps, setRegistrySteps] = useState<RegistryStep[]>([]);
+  const [allotmentId, setAllotmentId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const loadData = useCallback(async () => {
+    try {
+      setLoading(true);
+      const p = await getPlotById(plotId);
+      setPlot(p);
+
+      if (p?.buyerId) {
+        const b = await getBuyerById(p.buyerId);
+        setBuyer(b);
+      }
+
+      const allotment = await getAllotmentByPlot(plotId);
+      if (allotment) {
+        setAllotmentId(allotment.id);
+        const steps = await getRegistryProgress(allotment.id);
+        setRegistrySteps(steps);
+      }
+    } catch (error) {
+      console.error('[RegistryProgress] Failed to load:', error);
+    } finally {
+      setLoading(false);
+    }
+  }, [plotId]);
+
+  useFocusEffect(
+    useCallback(() => { loadData(); }, [loadData]),
+  );
+
+  const completedSteps = registrySteps.filter(s => s.status === 'done').length;
+  const totalSteps = registrySteps.length || 5;
+  const progress = totalSteps > 0 ? Math.round((completedSteps / totalSteps) * 100) : 0;
+
+  const handleMarkDone = () => {
+    const nextStep = registrySteps.find(
+      s => s.status === 'pending' || s.status === 'in_progress',
+    );
+    if (!nextStep || !allotmentId) return;
+
+    Alert.alert(
+      'Mark Step Done',
+      `Mark "${nextStep.name}" as completed?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Done',
+          style: 'default',
+          onPress: async () => {
+            try {
+              await updateRegistryStep(nextStep.id, 'done');
+              await checkAndUpdateRegistryCompletion(allotmentId);
+              await loadData(); // Reload to reflect changes
+            } catch (error) {
+              console.error('[RegistryProgress] Failed to mark step done:', error);
+              Alert.alert('Error', 'Failed to update step. Please try again.');
+            }
+          },
+        },
+      ],
+    );
+  };
+
+  if (loading) {
+    return (
+      <View style={[styles.container, { paddingTop: insets.top, justifyContent: 'center', alignItems: 'center' }]}>
+        <ActivityIndicator size="large" color={Colors.primary} />
+      </View>
+    );
+  }
 
   if (!plot) {
     return (
@@ -36,29 +118,8 @@ const RegistryProgressScreen: React.FC<RegistryProgressScreenProps> = ({
     );
   }
 
-  const registrySteps = plot.registrySteps || [];
-  const completedSteps = registrySteps.filter(s => s.status === 'done').length;
-  const totalSteps = registrySteps.length || 5;
-  const progress = Math.round((completedSteps / totalSteps) * 100);
-
-  const handleMarkDone = () => {
-    const nextStep = registrySteps.find(
-      s => s.status === 'pending' || s.status === 'in_progress',
-    );
-    if (nextStep) {
-      Alert.alert(
-        'Mark Step Done',
-        `Mark "${nextStep.name}" as completed?`,
-        [
-          {text: 'Cancel', style: 'cancel'},
-          {text: 'Done', style: 'default'},
-        ],
-      );
-    }
-  };
-
   return (
-    <View style={[styles.container, {paddingTop: insets.top}]}>
+    <View style={[styles.container, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity onPress={onBack} style={styles.backButton}>
@@ -115,7 +176,7 @@ const RegistryProgressScreen: React.FC<RegistryProgressScreenProps> = ({
             </View>
             <View style={styles.summaryDivider} />
             <View style={styles.summaryItem}>
-              <Text style={[styles.summaryValue, {color: Colors.primary}]}>
+              <Text style={[styles.summaryValue, { color: Colors.primary }]}>
                 {progress}%
               </Text>
               <Text style={styles.summaryLabel}>Progress</Text>
@@ -133,7 +194,7 @@ const RegistryProgressScreen: React.FC<RegistryProgressScreenProps> = ({
               isLast={index === registrySteps.length - 1}
               onPress={() => {
                 Alert.alert(step.name, `Status: ${step.status}`, [
-                  {text: 'OK'},
+                  { text: 'OK' },
                 ]);
               }}
             />
@@ -142,7 +203,7 @@ const RegistryProgressScreen: React.FC<RegistryProgressScreenProps> = ({
       </ScrollView>
 
       {/* Sticky Bottom Button */}
-      <View style={[styles.bottomBar, {paddingBottom: insets.bottom + Spacing.md}]}>
+      <View style={[styles.bottomBar, { paddingBottom: insets.bottom + Spacing.md }]}>
         <TouchableOpacity
           style={styles.markDoneButton}
           onPress={handleMarkDone}
