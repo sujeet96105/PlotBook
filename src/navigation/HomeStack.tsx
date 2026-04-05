@@ -6,6 +6,7 @@ import PlotDetailScreen from '../screens/PlotDetailScreen';
 import RegistryProgressScreen from '../screens/RegistryProgressScreen';
 import AddColonyScreen from '../screens/AddColonyScreen';
 import PartnerManagementScreen from '../screens/PartnerManagementScreen';
+import DebugDatabaseScreen from '../screens/DebugDatabaseScreen';
 
 type HomeStackParamList = {
   Home: undefined;
@@ -14,6 +15,7 @@ type HomeStackParamList = {
   RegistryProgress: {plotId: string; colonyId: string};
   AddColony: undefined;
   PartnerManagement: {colonyId: string};
+  DebugDatabase: undefined;
 };
 
 const Stack = createNativeStackNavigator<HomeStackParamList>();
@@ -26,6 +28,7 @@ const HomeStack: React.FC = () => {
           <HomeScreen
             onColonyPress={(colonyId) => navigation.navigate('ColonyDetail', {colonyId})}
             onAddColony={() => navigation.navigate('AddColony')}
+            onDebugPress={() => navigation.navigate('DebugDatabase')}
           />
         )}
       </Stack.Screen>
@@ -72,6 +75,11 @@ const HomeStack: React.FC = () => {
             colonyId={route.params.colonyId}
             onBack={() => navigation.goBack()}
           />
+        )}
+      </Stack.Screen>
+      <Stack.Screen name="DebugDatabase">
+        {({navigation}) => (
+          <DebugDatabaseScreen onBack={() => navigation.goBack()} />
         )}
       </Stack.Screen>
     </Stack.Navigator>

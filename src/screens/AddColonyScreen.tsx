@@ -1,4 +1,4 @@
-import React, {useState} from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -9,18 +9,30 @@ import {
   Alert,
   Animated,
   ActivityIndicator,
+  Modal,
+  Image,
 } from 'react-native';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import Svg, {Path, Rect} from 'react-native-svg';
-import {Colors, Typography, BorderRadius, Spacing, Shadows} from '../theme';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Path, Rect } from 'react-native-svg';
+import { launchImageLibrary } from 'react-native-image-picker';
+import RNFS from 'react-native-fs';
+import { Colors, Typography, BorderRadius, Spacing, Shadows } from '../theme';
 import StepIndicator from '../components/StepIndicator';
+import { db } from '../data/database';
 
 interface AddColonyScreenProps {
   onBack: () => void;
   onSave: () => void;
 }
 
-const AddColonyScreen: React.FC<AddColonyScreenProps> = ({onBack, onSave}) => {
+interface ManualPlot {
+  plotNumber: string;
+  length: string;
+  width: string;
+  unit: 'feet' | 'meter';
+}
+
+const AddColonyScreen: React.FC<AddColonyScreenProps> = ({ onBack, onSave }) => {
   const insets = useSafeAreaInsets();
   const [currentStep, setCurrentStep] = useState(0);
   const [colonyName, setColonyName] = useState('');
@@ -28,8 +40,19 @@ const AddColonyScreen: React.FC<AddColonyScreenProps> = ({onBack, onSave}) => {
   const [totalArea, setTotalArea] = useState('');
   const [description, setDescription] = useState('');
   const [mapUploaded, setMapUploaded] = useState(false);
+  const [mapImageUri, setMapImageUri] = useState<string | null>(null);
+  const [savedMapPath, setSavedMapPath] = useState<string | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [aiToggle, setAiToggle] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  // Plot management
+  const [plots, setPlots] = useState<ManualPlot[]>([]);
+  const [showPlotModal, setShowPlotModal] = useState(false);
+  const [plotNumber, setPlotNumber] = useState('');
+  const [plotLength, setPlotLength] = useState('');
+  const [plotWidth, setPlotWidth] = useState('');
+  const [plotUnit, setPlotUnit] = useState<'feet' | 'meter'>('feet');
 
   const pulseAnim = React.useRef(new Animated.Value(0.6)).current;
 
@@ -64,9 +87,64 @@ const AddColonyScreen: React.FC<AddColonyScreenProps> = ({onBack, onSave}) => {
     }
   };
 
-  const handleUploadMap = () => {
-    // Simulate map upload
-    setMapUploaded(true);
+  const handleUploadMap = async () => {
+    try {
+      console.log('[Map] Launching image library...');
+      const result = await launchImageLibrary({
+        mediaType: 'photo',
+        selectionLimit: 1,
+      });
+
+      console.log('[Map] Image library result:', result);
+
+      if (result.errorMessage) {
+        Alert.alert('Error', result.errorMessage);
+        return;
+      }
+
+      if (!result.didCancel && result.assets && result.assets.length > 0) {
+        const asset = result.assets[0];
+        const sourceUri = asset.uri;
+
+        if (sourceUri) {
+          try {
+            // Build destination path: UserName_ColonyName_ImageNo.jpeg
+            const userName = 'User'; // placeholder until login is wired
+            const safeName = colonyName.trim().replace(/[^a-zA-Z0-9]/g, '_') || 'Colony';
+
+            // Determine the next image number
+            const destDir = `${RNFS.DocumentDirectoryPath}/colony_maps`;
+            await RNFS.mkdir(destDir);
+
+            const existingFiles = await RNFS.readDir(destDir).catch(() => []);
+            const prefix = `${userName}_${safeName}_`;
+            const existingNums = existingFiles
+              .filter(f => f.name.startsWith(prefix))
+              .map(f => {
+                const match = f.name.match(/_(\d+)\.jpeg$/);
+                return match ? parseInt(match[1], 10) : 0;
+              });
+            const nextNum = existingNums.length > 0 ? Math.max(...existingNums) + 1 : 1;
+
+            const fileName = `${prefix}${nextNum}.jpeg`;
+            const destPath = `${destDir}/${fileName}`;
+
+            await RNFS.copyFile(sourceUri, destPath);
+
+            setMapImageUri(sourceUri);
+            setSavedMapPath(destPath);
+            setMapUploaded(true);
+            console.log('[Map] Saved to:', destPath);
+          } catch (err: any) {
+            console.error('[Map] Error saving image:', err);
+            Alert.alert('Error', `Failed to save the map image: ${err.message}`);
+          }
+        }
+      }
+    } catch (error: any) {
+      console.error('[Map] Error launching image library:', error);
+      Alert.alert('Error', `Could not open gallery: ${error.message}`);
+    }
   };
 
   const handleAnalyzeMap = () => {
@@ -78,12 +156,119 @@ const AddColonyScreen: React.FC<AddColonyScreenProps> = ({onBack, onSave}) => {
     }, 2500);
   };
 
-  const handleSave = () => {
-    Alert.alert('Colony Saved', `${colonyName || 'New Colony'} has been created successfully.`, [
-      {text: 'OK', onPress: onSave},
-    ]);
+  const handleOpenAddPlotModal = () => {
+    setPlotNumber('');
+    setPlotLength('');
+    setPlotWidth('');
+    setPlotUnit('feet');
+    setShowPlotModal(true);
   };
 
+  const handleAddPlot = () => {
+    if (!plotNumber.trim()) {
+      Alert.alert('Required', 'Please enter a plot number.');
+      return;
+    }
+    if (!plotLength.trim() || !plotWidth.trim()) {
+      Alert.alert('Required', 'Please enter both length and width.');
+      return;
+    }
+
+    // Check for duplicate plot number
+    const exists = plots.some(
+      p => p.plotNumber.toLowerCase() === plotNumber.trim().toLowerCase(),
+    );
+    if (exists) {
+      Alert.alert('Duplicate', `Plot ${plotNumber.trim()} already exists.`);
+      return;
+    }
+
+    const newPlot: ManualPlot = {
+      plotNumber: plotNumber.trim(),
+      length: plotLength.trim(),
+      width: plotWidth.trim(),
+      unit: plotUnit,
+    };
+    setPlots(prev => [...prev, newPlot]);
+    setShowPlotModal(false);
+  };
+
+  const handleRemovePlot = (index: number) => {
+    setPlots(prev => prev.filter((_, i) => i !== index));
+  };
+
+  const handleSave = async () => {
+    if (!colonyName.trim() || !location.trim()) {
+      Alert.alert('Missing Info', 'Colony name and location are required.');
+      return;
+    }
+
+    setSaving(true);
+
+    try {
+      // 1) Insert colony into DB
+      const areaValue = totalArea ? parseFloat(totalArea) || null : null;
+
+      const colonyResult = await db.execute(
+        `INSERT INTO colonies (name, location, description, total_area, map_image_path, created_by)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [
+          colonyName.trim(),
+          location.trim(),
+          description.trim() || null,
+          areaValue,
+          savedMapPath,
+          1, // created_by — placeholder user id until auth is wired
+        ],
+      );
+
+      const colonyId = colonyResult.insertId;
+
+      if (!colonyId) {
+        throw new Error('Failed to insert colony');
+      }
+
+      // 2) Add colony member as owner
+      await db.execute(
+        `INSERT INTO colony_members (colony_id, user_id, role) VALUES (?, ?, ?)`,
+        [colonyId, 1, 'owner'],
+      );
+
+      // 3) Insert all plots
+      for (const plot of plots) {
+        // Convert dimensions to sqft for storage
+        const l = parseFloat(plot.length) || 0;
+        const w = parseFloat(plot.width) || 0;
+        let areaSqFt = l * w;
+
+        // If unit is meter, convert to sqft (1 m² = 10.764 sqft)
+        if (plot.unit === 'meter') {
+          areaSqFt = areaSqFt * 10.764;
+        }
+
+        await db.execute(
+          `INSERT INTO plots (colony_id, plot_number, area_sqft, status)
+           VALUES (?, ?, ?, 'available')`,
+          [colonyId, plot.plotNumber, areaSqFt],
+        );
+      }
+
+      console.log(`[DB] Colony "${colonyName}" saved with ${plots.length} plots.`);
+
+      setSaving(false);
+      Alert.alert(
+        'Colony Saved',
+        `${colonyName} has been created with ${plots.length} plot(s).`,
+        [{ text: 'OK', onPress: onSave }],
+      );
+    } catch (error: any) {
+      setSaving(false);
+      console.error('[DB] Save error:', error);
+      Alert.alert('Error', `Failed to save colony: ${error.message}`);
+    }
+  };
+
+  // ─── Step 1: Colony Details ─────────────────────────────────────
   const renderStep1 = () => (
     <View style={styles.stepContent}>
       <Text style={styles.stepTitle}>Colony Details</Text>
@@ -114,10 +299,11 @@ const AddColonyScreen: React.FC<AddColonyScreenProps> = ({onBack, onSave}) => {
         <Text style={styles.inputLabel}>Total Area (optional)</Text>
         <TextInput
           style={styles.textInput}
-          placeholder="e.g., 15 acres"
+          placeholder="e.g., 15"
           placeholderTextColor={Colors.textTertiary}
           value={totalArea}
           onChangeText={setTotalArea}
+          keyboardType="numeric"
         />
       </View>
 
@@ -148,6 +334,7 @@ const AddColonyScreen: React.FC<AddColonyScreenProps> = ({onBack, onSave}) => {
     </View>
   );
 
+  // ─── Step 2: Upload Colony Map ──────────────────────────────────
   const renderStep2 = () => (
     <View style={styles.stepContent}>
       <Text style={styles.stepTitle}>Upload Colony Map</Text>
@@ -187,32 +374,40 @@ const AddColonyScreen: React.FC<AddColonyScreenProps> = ({onBack, onSave}) => {
       ) : (
         <View style={styles.uploadSuccess}>
           <View style={styles.mapPreview}>
-            <View style={styles.mapPreviewPlaceholder}>
-              <Svg width={40} height={40} viewBox="0 0 24 24" fill="none">
-                <Rect
-                  x={3}
-                  y={3}
-                  width={18}
-                  height={18}
-                  rx={2}
-                  stroke={Colors.success}
-                  strokeWidth={1.5}
-                />
-                <Path
-                  d="M3 16L8 11L13 16"
-                  stroke={Colors.success}
-                  strokeWidth={1.5}
-                  strokeLinecap="round"
-                />
-                <Path
-                  d="M14 14L17 11L21 15"
-                  stroke={Colors.success}
-                  strokeWidth={1.5}
-                  strokeLinecap="round"
-                />
-              </Svg>
-              <Text style={styles.previewText}>Colony map uploaded</Text>
-            </View>
+            {mapImageUri ? (
+              <Image
+                source={{ uri: mapImageUri }}
+                style={styles.mapPreviewImage}
+                resizeMode="cover"
+              />
+            ) : (
+              <View style={styles.mapPreviewPlaceholder}>
+                <Svg width={40} height={40} viewBox="0 0 24 24" fill="none">
+                  <Rect
+                    x={3}
+                    y={3}
+                    width={18}
+                    height={18}
+                    rx={2}
+                    stroke={Colors.success}
+                    strokeWidth={1.5}
+                  />
+                  <Path
+                    d="M3 16L8 11L13 16"
+                    stroke={Colors.success}
+                    strokeWidth={1.5}
+                    strokeLinecap="round"
+                  />
+                  <Path
+                    d="M14 14L17 11L21 15"
+                    stroke={Colors.success}
+                    strokeWidth={1.5}
+                    strokeLinecap="round"
+                  />
+                </Svg>
+                <Text style={styles.previewText}>Colony map uploaded</Text>
+              </View>
+            )}
           </View>
           <View style={styles.checkBadge}>
             <Text style={styles.checkBadgeText}>✓ Uploaded</Text>
@@ -242,7 +437,7 @@ const AddColonyScreen: React.FC<AddColonyScreenProps> = ({onBack, onSave}) => {
       </View>
 
       {analyzing ? (
-        <Animated.View style={[styles.analyzingContainer, {opacity: pulseAnim}]}>
+        <Animated.View style={[styles.analyzingContainer, { opacity: pulseAnim }]}>
           <ActivityIndicator size="large" color={Colors.primary} />
           <Text style={styles.analyzingText}>
             PlotBook AI is reading your map...
@@ -260,28 +455,51 @@ const AddColonyScreen: React.FC<AddColonyScreenProps> = ({onBack, onSave}) => {
     </View>
   );
 
+  // ─── Step 3: Review Plots ──────────────────────────────────────
   const renderStep3 = () => (
     <View style={styles.stepContent}>
       <Text style={styles.stepTitle}>Review Plots</Text>
       <Text style={styles.stepSubtext}>
-        AI detected 15 plots. Tap to edit or add more.
+        {plots.length > 0
+          ? `${plots.length} plot(s) added. Tap to remove or add more.`
+          : 'No plots added yet. Add plots manually.'}
       </Text>
 
-      {/* Simulated plot grid */}
-      <View style={styles.plotGrid}>
-        {['A-1', 'A-2', 'A-3', 'A-4', 'A-5', 'B-1', 'B-2', 'B-3', 'B-4', 'B-5', 'C-1', 'C-2', 'C-3', 'C-4', 'C-5'].map(
-          (plotNum, index) => (
+      {/* Plot grid from manually added plots */}
+      {plots.length > 0 && (
+        <View style={styles.plotGrid}>
+          {plots.map((plot, index) => (
             <TouchableOpacity
-              key={plotNum}
+              key={`${plot.plotNumber}-${index}`}
               style={styles.plotGridItem}
+              onLongPress={() => {
+                Alert.alert(
+                  'Remove Plot',
+                  `Remove plot ${plot.plotNumber}?`,
+                  [
+                    { text: 'Cancel', style: 'cancel' },
+                    {
+                      text: 'Remove',
+                      style: 'destructive',
+                      onPress: () => handleRemovePlot(index),
+                    },
+                  ],
+                );
+              }}
               activeOpacity={0.7}>
-              <Text style={styles.plotGridText}>{plotNum}</Text>
+              <Text style={styles.plotGridText}>{plot.plotNumber}</Text>
+              <Text style={styles.plotGridSubtext}>
+                {plot.length}×{plot.width} {plot.unit === 'feet' ? 'ft' : 'm'}
+              </Text>
             </TouchableOpacity>
-          ),
-        )}
-      </View>
+          ))}
+        </View>
+      )}
 
-      <TouchableOpacity style={styles.addPlotButton} activeOpacity={0.7}>
+      <TouchableOpacity
+        style={styles.addPlotButton}
+        onPress={handleOpenAddPlotModal}
+        activeOpacity={0.7}>
         <Svg width={16} height={16} viewBox="0 0 24 24" fill="none">
           <Path
             d="M12 5V19M5 12H19"
@@ -294,16 +512,142 @@ const AddColonyScreen: React.FC<AddColonyScreenProps> = ({onBack, onSave}) => {
       </TouchableOpacity>
 
       <TouchableOpacity
-        style={styles.ctaButton}
+        style={[styles.ctaButton, saving && styles.ctaButtonDisabled]}
         onPress={handleSave}
+        disabled={saving}
         activeOpacity={0.8}>
-        <Text style={styles.ctaButtonText}>Save Colony</Text>
+        {saving ? (
+          <ActivityIndicator size="small" color={Colors.white} />
+        ) : (
+          <Text style={styles.ctaButtonText}>Save Colony</Text>
+        )}
       </TouchableOpacity>
     </View>
   );
 
+  // ─── Add Plot Modal ─────────────────────────────────────────────
+  const renderPlotModal = () => (
+    <Modal
+      visible={showPlotModal}
+      transparent
+      animationType="slide"
+      onRequestClose={() => setShowPlotModal(false)}>
+      <View style={styles.modalOverlay}>
+        <View style={styles.modalContainer}>
+          <View style={styles.modalHeader}>
+            <Text style={styles.modalTitle}>Add Plot</Text>
+            <TouchableOpacity
+              onPress={() => setShowPlotModal(false)}
+              style={styles.modalCloseBtn}>
+              <Text style={styles.modalCloseText}>✕</Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Plot Number */}
+          <View style={styles.inputGroup}>
+            <Text style={styles.inputLabel}>Plot Number *</Text>
+            <TextInput
+              style={styles.textInput}
+              placeholder="e.g., A-1, B25"
+              placeholderTextColor={Colors.textTertiary}
+              value={plotNumber}
+              onChangeText={setPlotNumber}
+              autoFocus
+            />
+          </View>
+
+          {/* Dimensions */}
+          <Text style={styles.inputLabel}>Dimensions *</Text>
+          <View style={styles.dimensionRow}>
+            <View style={styles.dimensionInput}>
+              <TextInput
+                style={styles.textInput}
+                placeholder="Length"
+                placeholderTextColor={Colors.textTertiary}
+                value={plotLength}
+                onChangeText={setPlotLength}
+                keyboardType="numeric"
+              />
+            </View>
+            <Text style={styles.dimensionX}>×</Text>
+            <View style={styles.dimensionInput}>
+              <TextInput
+                style={styles.textInput}
+                placeholder="Width"
+                placeholderTextColor={Colors.textTertiary}
+                value={plotWidth}
+                onChangeText={setPlotWidth}
+                keyboardType="numeric"
+              />
+            </View>
+          </View>
+
+          {/* Unit Dropdown */}
+          <View style={styles.inputGroup}>
+            <Text style={styles.inputLabel}>Unit</Text>
+            <View style={styles.unitRow}>
+              <TouchableOpacity
+                style={[
+                  styles.unitOption,
+                  plotUnit === 'feet' && styles.unitOptionActive,
+                ]}
+                onPress={() => setPlotUnit('feet')}
+                activeOpacity={0.7}>
+                <Text
+                  style={[
+                    styles.unitOptionText,
+                    plotUnit === 'feet' && styles.unitOptionTextActive,
+                  ]}>
+                  Feet
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.unitOption,
+                  plotUnit === 'meter' && styles.unitOptionActive,
+                ]}
+                onPress={() => setPlotUnit('meter')}
+                activeOpacity={0.7}>
+                <Text
+                  style={[
+                    styles.unitOptionText,
+                    plotUnit === 'meter' && styles.unitOptionTextActive,
+                  ]}>
+                  Meter
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          {/* Computed area preview */}
+          {plotLength && plotWidth && (
+            <View style={styles.areaPreview}>
+              <Text style={styles.areaPreviewLabel}>Computed Area</Text>
+              <Text style={styles.areaPreviewValue}>
+                {(parseFloat(plotLength) * parseFloat(plotWidth)).toFixed(1)}{' '}
+                sq. {plotUnit === 'feet' ? 'ft' : 'm'}
+              </Text>
+            </View>
+          )}
+
+          <TouchableOpacity
+            style={[
+              styles.ctaButton,
+              (!plotNumber || !plotLength || !plotWidth) &&
+              styles.ctaButtonDisabled,
+            ]}
+            onPress={handleAddPlot}
+            disabled={!plotNumber || !plotLength || !plotWidth}
+            activeOpacity={0.8}>
+            <Text style={styles.ctaButtonText}>Add Plot</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    </Modal>
+  );
+
   return (
-    <View style={[styles.container, {paddingTop: insets.top}]}>
+    <View style={[styles.container, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity onPress={handleBack} style={styles.backButton}>
@@ -318,7 +662,7 @@ const AddColonyScreen: React.FC<AddColonyScreenProps> = ({onBack, onSave}) => {
           </Svg>
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Add Colony</Text>
-        <View style={{width: 40}} />
+        <View style={{ width: 40 }} />
       </View>
 
       <StepIndicator
@@ -336,6 +680,8 @@ const AddColonyScreen: React.FC<AddColonyScreenProps> = ({onBack, onSave}) => {
         {currentStep === 1 && renderStep2()}
         {currentStep === 2 && renderStep3()}
       </ScrollView>
+
+      {renderPlotModal()}
     </View>
   );
 };
@@ -449,6 +795,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.success,
   },
+  mapPreviewImage: {
+    width: '100%',
+    height: '100%',
+  },
   mapPreviewPlaceholder: {
     flex: 1,
     alignItems: 'center',
@@ -544,6 +894,11 @@ const styles = StyleSheet.create({
     ...Typography.badge,
     color: Colors.plotAvailableBorder,
   },
+  plotGridSubtext: {
+    fontSize: 8,
+    color: Colors.textSecondary,
+    marginTop: 1,
+  },
   addPlotButton: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -557,6 +912,98 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.lg,
   },
   addPlotText: {
+    ...Typography.label,
+    color: Colors.primary,
+  },
+
+  // ─── Modal Styles ───────────────────────────────────────────────
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: Colors.overlay,
+    justifyContent: 'flex-end',
+  },
+  modalContainer: {
+    backgroundColor: Colors.background,
+    borderTopLeftRadius: BorderRadius.xl,
+    borderTopRightRadius: BorderRadius.xl,
+    paddingHorizontal: Spacing.xl,
+    paddingTop: Spacing.lg,
+    paddingBottom: Spacing.massive,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: Spacing.xl,
+  },
+  modalTitle: {
+    ...Typography.h3,
+  },
+  modalCloseBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: Colors.borderLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalCloseText: {
+    fontSize: 16,
+    color: Colors.textSecondary,
+    fontWeight: '600',
+  },
+  dimensionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    marginBottom: Spacing.lg,
+  },
+  dimensionInput: {
+    flex: 1,
+  },
+  dimensionX: {
+    ...Typography.h3,
+    color: Colors.textTertiary,
+    marginBottom: 0,
+  },
+  unitRow: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+  },
+  unitOption: {
+    flex: 1,
+    paddingVertical: Spacing.md,
+    borderRadius: BorderRadius.md,
+    borderWidth: 1.5,
+    borderColor: Colors.border,
+    alignItems: 'center',
+    backgroundColor: Colors.surface,
+  },
+  unitOptionActive: {
+    borderColor: Colors.primary,
+    backgroundColor: Colors.primaryFaded,
+  },
+  unitOptionText: {
+    ...Typography.label,
+    color: Colors.textSecondary,
+  },
+  unitOptionTextActive: {
+    color: Colors.primary,
+  },
+  areaPreview: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: Colors.surface,
+    padding: Spacing.md,
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    borderColor: Colors.borderLight,
+  },
+  areaPreviewLabel: {
+    ...Typography.bodySecondary,
+  },
+  areaPreviewValue: {
     ...Typography.label,
     color: Colors.primary,
   },

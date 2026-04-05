@@ -1,4 +1,5 @@
-import React from 'react';
+import React, {useState, useCallback} from 'react';
+import {useFocusEffect} from '@react-navigation/native';
 import {
   View,
   Text,
@@ -9,7 +10,8 @@ import {
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Svg, {Path, Circle} from 'react-native-svg';
 import {Colors, Typography, Spacing, BorderRadius, Shadows} from '../theme';
-import {colonies} from '../data/mockData';
+import {db} from '../data/database';
+import {Colony} from '../types/types';
 import ColonyCard from '../components/ColonyCard';
 import FAB from '../components/FAB';
 import PlotBookLogo from '../components/PlotBookLogo';
@@ -18,14 +20,59 @@ interface HomeScreenProps {
   onColonyPress: (colonyId: string) => void;
   onAddColony: () => void;
   onProfilePress?: () => void;
+  onDebugPress?: () => void;
 }
 
 const HomeScreen: React.FC<HomeScreenProps> = ({
   onColonyPress,
   onAddColony,
   onProfilePress,
+  onDebugPress,
 }) => {
   const insets = useSafeAreaInsets();
+  const [localColonies, setLocalColonies] = useState<Colony[]>([]);
+
+  const loadColonies = useCallback(async () => {
+    try {
+      const query = `
+        SELECT 
+          c.id, c.name, c.location, c.total_area as totalArea, c.description, c.created_at as createdAt,
+          COUNT(p.id) as totalPlots,
+          SUM(CASE WHEN p.status = 'sold' THEN 1 ELSE 0 END) as soldPlots,
+          SUM(CASE WHEN p.status = 'pending' THEN 1 ELSE 0 END) as pendingRegistry,
+          SUM(CASE WHEN p.status = 'done' THEN 1 ELSE 0 END) as doneRegistry
+        FROM colonies c
+        LEFT JOIN plots p ON c.id = p.colony_id
+        GROUP BY c.id
+        ORDER BY c.created_at DESC
+      `;
+      const result = await db.execute(query);
+      if (result.rows) {
+        const fetchedColonies: Colony[] = (result.rows as any[]).map((row: any) => ({
+          id: row.id.toString(),
+          name: row.name,
+          location: row.location,
+          totalPlots: row.totalPlots || 0,
+          soldPlots: row.soldPlots || 0,
+          pendingRegistry: row.pendingRegistry || 0,
+          doneRegistry: row.doneRegistry || 0,
+          totalArea: row.totalArea ? row.totalArea.toString() : undefined,
+          description: row.description,
+          centerCoordinate: {latitude: 0, longitude: 0}, // Placeholder since no map here
+          createdAt: row.createdAt,
+        }));
+        setLocalColonies(fetchedColonies);
+      }
+    } catch (error) {
+      console.error('[HomeScreen] Failed to load colonies:', error);
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadColonies();
+    }, [loadColonies]),
+  );
 
   return (
     <View style={[styles.container, {paddingTop: insets.top}]}>
@@ -35,14 +82,24 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
           <PlotBookLogo size={36} />
           <Text style={styles.logoText}>PlotBook</Text>
         </View>
-        <TouchableOpacity
-          style={styles.avatarButton}
-          onPress={onProfilePress}
-          activeOpacity={0.7}>
-          <View style={styles.avatar}>
-            <Text style={styles.avatarText}>RS</Text>
-          </View>
-        </TouchableOpacity>
+        <View style={styles.headerRight}>
+          {onDebugPress && (
+            <TouchableOpacity
+              style={styles.debugButton}
+              onPress={onDebugPress}
+              activeOpacity={0.7}>
+              <Text style={styles.debugButtonText}>🗄️</Text>
+            </TouchableOpacity>
+          )}
+          <TouchableOpacity
+            style={styles.avatarButton}
+            onPress={onProfilePress}
+            activeOpacity={0.7}>
+            <View style={styles.avatar}>
+              <Text style={styles.avatarText}>RS</Text>
+            </View>
+          </TouchableOpacity>
+        </View>
       </View>
 
       <ScrollView
@@ -53,13 +110,13 @@ const HomeScreen: React.FC<HomeScreenProps> = ({
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Your Colonies</Text>
           <View style={styles.countBadge}>
-            <Text style={styles.countText}>{colonies.length} colonies</Text>
+            <Text style={styles.countText}>{localColonies.length} colonies</Text>
           </View>
         </View>
 
         {/* Colony Cards */}
-        {colonies.length > 0 ? (
-          colonies.map(colony => (
+        {localColonies.length > 0 ? (
+          localColonies.map(colony => (
             <ColonyCard
               key={colony.id}
               colony={colony}
@@ -128,6 +185,22 @@ const styles = StyleSheet.create({
     color: Colors.primary,
     fontSize: 20,
     letterSpacing: -0.3,
+  },
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  debugButton: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 18,
+    backgroundColor: Colors.primaryFaded,
+  },
+  debugButtonText: {
+    fontSize: 16,
   },
   avatarButton: {},
   avatar: {
