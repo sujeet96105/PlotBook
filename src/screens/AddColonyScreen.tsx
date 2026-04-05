@@ -441,6 +441,12 @@ const AddColonyScreen: React.FC<AddColonyScreenProps> = ({ onBack, onSave }) => 
           <View style={styles.checkBadge}>
             <Text style={styles.checkBadgeText}>✓ Uploaded</Text>
           </View>
+          <TouchableOpacity
+            style={styles.changePicButton}
+            onPress={handleUploadMap}
+            activeOpacity={0.7}>
+            <Text style={styles.changePicText}>Change Picture</Text>
+          </TouchableOpacity>
         </View>
       )}
 
@@ -867,6 +873,18 @@ const styles = StyleSheet.create({
   checkBadgeText: {
     ...Typography.badge,
     color: Colors.success,
+  },
+  changePicButton: {
+    paddingVertical: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    borderRadius: BorderRadius.sm,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    marginTop: Spacing.xs,
+  },
+  changePicText: {
+    ...Typography.label,
+    color: Colors.textSecondary,
   },
   toggleRow: {
     flexDirection: 'row',

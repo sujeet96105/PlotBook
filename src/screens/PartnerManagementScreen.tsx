@@ -25,6 +25,7 @@ const PartnerManagementScreen: React.FC<Props> = ({ colonyId, onBack }) => {
   const [loading, setLoading] = useState(true);
   const [showAddSheet, setShowAddSheet] = useState(false);
   const [phone, setPhone] = useState('');
+  const [name, setName] = useState('');
   const [role, setRole] = useState<'partner' | 'viewer'>('partner');
 
   const [selectedPartner, setSelectedPartner] = useState<Partner | null>(null);
@@ -40,7 +41,7 @@ const PartnerManagementScreen: React.FC<Props> = ({ colonyId, onBack }) => {
       ]);
       setColony(c);
       setPartners(p);
-    } catch (_error) {
+    } catch (error) {
       console.error('[PartnerMgmt] Failed to load:', error);
     } finally {
       setLoading(false);
@@ -53,13 +54,18 @@ const PartnerManagementScreen: React.FC<Props> = ({ colonyId, onBack }) => {
 
   const handleInvite = async () => {
     if (!phone || phone.length < 10) return;
+    if (!name.trim()) {
+      Alert.alert('Required', 'Please enter a name for the partner.');
+      return;
+    }
     try {
-      await addPartner(colonyId, phone, role);
-      Alert.alert('Partner Added', `Partner with phone +91 ${phone} added successfully.`);
+      await addPartner(colonyId, phone, role, name);
+      Alert.alert('Partner Added', `Partner ${name.trim()} added successfully.`);
       setShowAddSheet(false);
       setPhone('');
+      setName('');
       await loadData();
-    } catch (_error) {
+    } catch (error) {
       console.error('[PartnerMgmt] Failed to add partner:', error);
       Alert.alert('Error', 'Failed to add partner. They may already be a member.');
     }
@@ -93,7 +99,7 @@ const PartnerManagementScreen: React.FC<Props> = ({ colonyId, onBack }) => {
       setShowEditSheet(false);
       setSelectedPartner(null);
       await loadData();
-    } catch (_error) {
+    } catch (error) {
       console.error('[PartnerMgmt] Update Role failed:', error);
       Alert.alert('Error', 'Failed to update partner role.');
     }
@@ -147,9 +153,15 @@ const PartnerManagementScreen: React.FC<Props> = ({ colonyId, onBack }) => {
         </TouchableOpacity>
       </ScrollView>
 
-      <BottomSheet visible={showAddSheet} onClose={() => setShowAddSheet(false)} height={320}>
+      <BottomSheet visible={showAddSheet} onClose={() => setShowAddSheet(false)} height={420}>
         <View style={styles.sheetContent}>
           <Text style={styles.sheetTitle}>Add Partner</Text>
+          
+          <Text style={styles.label}>Full Name</Text>
+          <View style={styles.phoneRow}>
+            <TextInput style={styles.phoneInput} placeholder="e.g. Ramesh Kumar" placeholderTextColor={Colors.textTertiary} value={name} onChangeText={setName} />
+          </View>
+
           <Text style={styles.label}>Phone Number</Text>
           <View style={styles.phoneRow}>
             <View style={styles.prefix}><Text style={styles.prefixText}>+91</Text></View>

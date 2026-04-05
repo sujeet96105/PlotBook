@@ -140,19 +140,19 @@ export const initDB = async (): Promise<void> => {
 
     // Execute all schema creation queries
     for (const query of SCHEMA_QUERIES) {
-      db.execute(query);
+      await db.execute(query);
     }
 
     console.log('[DB] Schema created successfully.');
 
     // Execute seed queries to populate initial data
     for (const query of SEED_QUERIES) {
-      db.execute(query);
+      await db.execute(query);
     }
 
     // Safely add dimensions column if not exists
     try {
-      db.execute('ALTER TABLE plots ADD COLUMN dimensions TEXT;');
+      await db.execute('ALTER TABLE plots ADD COLUMN dimensions TEXT;');
     } catch (e) {
       // column likely already exists
     }

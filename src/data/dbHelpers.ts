@@ -400,17 +400,23 @@ export async function addPartner(
     colonyId: string | number,
     phone: string,
     role: 'partner' | 'viewer',
+    name?: string,
 ): Promise<string> {
     // Find or create user by phone
     let userResult = await db.execute('SELECT id FROM users WHERE phone = ?', [phone]);
     let userId: number;
 
+    const finalName = name?.trim() ? name.trim() : `User ${phone}`;
+
     if ((userResult.rows as any[])?.length > 0) {
         userId = (userResult.rows as any[])[0].id;
+        if (name?.trim()) {
+            await db.execute('UPDATE users SET name = ? WHERE id = ?', [finalName, userId]);
+        }
     } else {
         const insertResult = await db.execute(
             'INSERT INTO users (name, phone) VALUES (?, ?)',
-            [`User ${phone}`, phone],
+            [finalName, phone],
         );
         userId = insertResult.insertId!;
     }

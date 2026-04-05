@@ -150,7 +150,7 @@ export const BlueprintMapView: React.FC<BlueprintMapViewProps> = ({
             >
                 <Svg width={screenWidth} height={(screenWidth / imageWidth) * imageHeight} viewBox={`0 0 ${imageWidth} ${imageHeight}`}>
                     <SvgImage
-                        href={imageUrl}
+                        href={imageUrl.startsWith('file://') || imageUrl.startsWith('http') || imageUrl.startsWith('content://') ? { uri: imageUrl } : { uri: `file://${imageUrl}` }}
                         width="100%"
                         height="100%"
                         preserveAspectRatio="xMidYMid slice"
