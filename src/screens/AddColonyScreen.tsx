@@ -167,8 +167,12 @@ const AddColonyScreen: React.FC<AddColonyScreenProps> = ({ onBack, onSave }) => 
       setPlots(extracted.map(p => ({
         ...p,
       })));
-    } catch (e) {
+    } catch (e: any) {
       console.log('AI Failed', e);
+      Alert.alert(
+        'AI Analysis Failed',
+        'Could not extract plots from the image. Please check your network or API key, and try again or add plots manually.',
+      );
     } finally {
       setAnalyzing(false);
       setCurrentStep(2);
