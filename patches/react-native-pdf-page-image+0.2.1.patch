@@ -1,0 +1,13 @@
+diff --git a/node_modules/react-native-pdf-page-image/android/build.gradle b/node_modules/react-native-pdf-page-image/android/build.gradle
+index 7246df5..05bd89a 100644
+--- a/node_modules/react-native-pdf-page-image/android/build.gradle
++++ b/node_modules/react-native-pdf-page-image/android/build.gradle
+@@ -61,7 +61,7 @@ android {
+ repositories {
+   mavenCentral()
+   google()
+-  jcenter()  // Add this line to include JCenter repository
++  // jcenter() was sunset; avoid using it with newer Gradle/AGP.
+ 
+   def found = false
+   def defaultDir = null

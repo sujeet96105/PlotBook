@@ -7,7 +7,6 @@ import {
   ScrollView,
   StyleSheet,
   Alert,
-  Animated,
   ActivityIndicator,
   Modal,
   Image,
@@ -16,11 +15,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path, Rect } from 'react-native-svg';
 import { launchImageLibrary } from 'react-native-image-picker';
 import RNFS from 'react-native-fs';
+import { pick, keepLocalCopy, isErrorWithCode, types as docTypes } from '@react-native-documents/picker';
 import { Colors, Typography, BorderRadius, Spacing, Shadows } from '../theme';
 import StepIndicator from '../components/StepIndicator';
 import { BlueprintMapView } from '../components/BlueprintMapView';
 import { db } from '../data/database';
 import { extractPlotsFromBlueprint } from '../services/aiVision';
+import { renderPdfPageToImage } from '../services/pdfRender';
 
 interface AddColonyScreenProps {
   onBack: () => void;
@@ -45,11 +46,13 @@ const AddColonyScreen: React.FC<AddColonyScreenProps> = ({ onBack, onSave }) => 
   const [mapUploaded, setMapUploaded] = useState(false);
   const [mapImageUri, setMapImageUri] = useState<string | null>(null);
   const [savedMapPath, setSavedMapPath] = useState<string | null>(null);
-  const [analyzing, setAnalyzing] = useState(false);
-  const [aiToggle, setAiToggle] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [detectingPlots, setDetectingPlots] = useState(false);
+  const [convertingPdf, setConvertingPdf] = useState(false);
   const [mapImageWidth, setMapImageWidth] = useState(1000);
   const [mapImageHeight, setMapImageHeight] = useState(1000);
+
+  const stripFileScheme = (uri: string) => (uri.startsWith('file://') ? uri.slice(7) : uri);
 
   // Plot management
   const [plots, setPlots] = useState<ManualPlot[]>([]);
@@ -58,25 +61,6 @@ const AddColonyScreen: React.FC<AddColonyScreenProps> = ({ onBack, onSave }) => 
   const [plotLength, setPlotLength] = useState('');
   const [plotWidth, setPlotWidth] = useState('');
   const [plotUnit, setPlotUnit] = useState<'feet' | 'meter'>('feet');
-
-  const pulseAnim = React.useRef(new Animated.Value(0.6)).current;
-
-  const startPulse = () => {
-    Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulseAnim, {
-          toValue: 1,
-          duration: 800,
-          useNativeDriver: true,
-        }),
-        Animated.timing(pulseAnim, {
-          toValue: 0.6,
-          duration: 800,
-          useNativeDriver: true,
-        }),
-      ]),
-    ).start();
-  };
 
   const handleNext = () => {
     if (currentStep < 2) {
@@ -154,29 +138,72 @@ const AddColonyScreen: React.FC<AddColonyScreenProps> = ({ onBack, onSave }) => 
     }
   };
 
-  const handleAnalyzeMap = async () => {
-    if (!aiToggle) {
-      setCurrentStep(2);
-      return;
-    }
-
-    setAnalyzing(true);
-    startPulse();
+  const handleUploadPdfMap = async () => {
     try {
-      const extracted = await extractPlotsFromBlueprint(savedMapPath || '', mapImageWidth, mapImageHeight);
-      setPlots(extracted.map(p => ({
-        ...p,
-      })));
+      setConvertingPdf(true);
+      console.log('[Map] Picking PDF...');
+
+      const [pickedDoc] = await pick({
+        type: [docTypes.pdf],
+      });
+
+      if (!pickedDoc?.uri || !pickedDoc.name) {
+        Alert.alert('Error', 'Could not access the selected PDF.');
+        return;
+      }
+
+      const [copyResult] = await keepLocalCopy({
+        files: [{ uri: pickedDoc.uri, fileName: pickedDoc.name }],
+        destination: 'cachesDirectory',
+      });
+
+      if (!copyResult || copyResult.status !== 'success') {
+        Alert.alert('Error', 'Failed to copy the selected PDF locally.');
+        return;
+      }
+
+      const localPdfUri = copyResult.localUri;
+
+      const userName = 'User'; // placeholder until login is wired
+      const safeName = colonyName.trim().replace(/[^a-zA-Z0-9]/g, '_') || 'Colony';
+      const destDir = `${RNFS.DocumentDirectoryPath}/colony_maps`;
+      await RNFS.mkdir(destDir);
+
+      const timestamp = Date.now();
+      const pdfDestPath = `${destDir}/${userName}_${safeName}_${timestamp}.pdf`;
+      await RNFS.copyFile(localPdfUri, pdfDestPath);
+
+      // Render page 0 at a higher scale so grid lines remain continuous for OpenCV.
+      const rendered = await renderPdfPageToImage({
+        pdfUri: `file://${pdfDestPath}`,
+        page: 0,
+        scale: 3,
+      });
+
+      const pngDestPath = `${destDir}/${userName}_${safeName}_${timestamp}.png`;
+      console.log('[Map] Copying rendered image from:', rendered.imageUri, 'to:', pngDestPath);
+      await RNFS.copyFile(stripFileScheme(rendered.imageUri), stripFileScheme(pngDestPath));
+
+      setMapImageUri(rendered.imageUri);
+      setSavedMapPath(stripFileScheme(pngDestPath));
+      setMapImageWidth(rendered.width || 1000);
+      setMapImageHeight(rendered.height || 1000);
+      setMapUploaded(true);
+      console.log('[Map] PDF rendered to:', pngDestPath);
     } catch (e: any) {
-      console.log('AI Failed', e);
-      Alert.alert(
-        'AI Analysis Failed',
-        'Could not extract plots from the image. Please check your network or API key, and try again or add plots manually.',
-      );
+      if (isErrorWithCode(e) && e.code === 'DOCUMENT_PICKER_CANCELED') {
+        return;
+      }
+      const message = e instanceof Error ? e.message : String(e);
+      console.error('[Map] PDF upload/render error:', e);
+      Alert.alert('Error', `Failed to render PDF: ${message}`);
     } finally {
-      setAnalyzing(false);
-      setCurrentStep(2);
+      setConvertingPdf(false);
     }
+  };
+
+  const handleContinueFromMap = () => {
+    setCurrentStep(2);
   };
 
   const handleOpenAddPlotModal = () => {
@@ -218,6 +245,51 @@ const AddColonyScreen: React.FC<AddColonyScreenProps> = ({ onBack, onSave }) => 
 
   const handleRemovePlot = (index: number) => {
     setPlots(prev => prev.filter((_, i) => i !== index));
+  };
+
+  const handleDetectPlotsFromMap = async () => {
+    if (!savedMapPath) {
+      return;
+    }
+    setDetectingPlots(true);
+    try {
+      const extracted = await extractPlotsFromBlueprint(
+        savedMapPath,
+        mapImageWidth,
+        mapImageHeight,
+      );
+      if (extracted.length === 0) {
+        Alert.alert(
+          'No regions found',
+          'Try a clearer map with visible plot boundaries, or add plots manually.',
+        );
+        return;
+      }
+      setPlots(prev => {
+        const next = [...prev];
+        let n = next.length;
+        for (const p of extracted) {
+          n += 1;
+          next.push({
+            plotNumber: `Auto ${n}`,
+            length: p.length,
+            width: p.width,
+            unit: p.unit,
+            boundaryCoordinates: p.boundaryCoordinates,
+          });
+        }
+        return next;
+      });
+      Alert.alert(
+        'Plots detected',
+        `Added ${extracted.length} region(s) from the map. Review labels and dimensions before saving.`,
+      );
+    } catch (e: unknown) {
+      const message = e instanceof Error ? e.message : String(e);
+      Alert.alert('Detection failed', message);
+    } finally {
+      setDetectingPlots(false);
+    }
   };
 
   const handleSave = async () => {
@@ -373,10 +445,7 @@ const AddColonyScreen: React.FC<AddColonyScreenProps> = ({ onBack, onSave }) => 
       <Text style={styles.stepTitle}>Upload Colony Map</Text>
 
       {!mapUploaded ? (
-        <TouchableOpacity
-          style={styles.uploadArea}
-          onPress={handleUploadMap}
-          activeOpacity={0.7}>
+        <View style={styles.uploadArea}>
           <Svg width={48} height={48} viewBox="0 0 24 24" fill="none">
             <Path
               d="M21 15V19C21 19.5304 20.7893 20.0391 20.4142 20.4142C20.0391 20.7893 19.5304 21 19 21H5C4.46957 21 3.96086 20.7893 3.58579 20.4142C3.21071 20.0391 3 19.5304 3 19V15"
@@ -401,9 +470,34 @@ const AddColonyScreen: React.FC<AddColonyScreenProps> = ({ onBack, onSave }) => 
           </Svg>
           <Text style={styles.uploadTitle}>Upload your colony layout</Text>
           <Text style={styles.uploadSubtext}>
-            Photo or scanned image of your colony plan
+            Choose an image or a PDF. PDFs are rendered to a high-resolution PNG
+            for better plot detection.
           </Text>
-        </TouchableOpacity>
+
+          <View style={styles.uploadActions}>
+            <TouchableOpacity
+              style={styles.uploadActionBtn}
+              onPress={handleUploadMap}
+              activeOpacity={0.7}>
+              <Text style={styles.uploadActionText}>Pick Image</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[
+                styles.uploadActionBtn,
+                convertingPdf && styles.uploadActionBtnDisabled,
+              ]}
+              onPress={handleUploadPdfMap}
+              disabled={convertingPdf}
+              activeOpacity={0.7}>
+              {convertingPdf ? (
+                <ActivityIndicator size="small" color={Colors.primary} />
+              ) : (
+                <Text style={styles.uploadActionText}>Pick PDF</Text>
+              )}
+            </TouchableOpacity>
+          </View>
+        </View>
       ) : (
         <View style={styles.uploadSuccess}>
           <View style={styles.mapPreview}>
@@ -454,43 +548,13 @@ const AddColonyScreen: React.FC<AddColonyScreenProps> = ({ onBack, onSave }) => 
         </View>
       )}
 
-      {/* AI Toggle */}
-      <View style={styles.toggleRow}>
-        <View style={styles.toggleInfo}>
-          <Text style={styles.toggleLabel}>Auto-detect plots using AI</Text>
-          <Text style={styles.toggleSubtext}>
-            PlotBook AI will identify plot boundaries
-          </Text>
-        </View>
-        <TouchableOpacity
-          style={[styles.toggle, aiToggle && styles.toggleActive]}
-          onPress={() => setAiToggle(!aiToggle)}
-          activeOpacity={0.7}>
-          <View
-            style={[
-              styles.toggleThumb,
-              aiToggle && styles.toggleThumbActive,
-            ]}
-          />
-        </TouchableOpacity>
-      </View>
-
-      {analyzing ? (
-        <Animated.View style={[styles.analyzingContainer, { opacity: pulseAnim }]}>
-          <ActivityIndicator size="large" color={Colors.primary} />
-          <Text style={styles.analyzingText}>
-            PlotBook AI is reading your map...
-          </Text>
-        </Animated.View>
-      ) : (
-        <TouchableOpacity
-          style={[styles.ctaButton, !mapUploaded && styles.ctaButtonDisabled]}
-          onPress={handleAnalyzeMap}
-          disabled={!mapUploaded}
-          activeOpacity={0.8}>
-          <Text style={styles.ctaButtonText}>Analyze Map</Text>
-        </TouchableOpacity>
-      )}
+      <TouchableOpacity
+        style={[styles.ctaButton, !mapUploaded && styles.ctaButtonDisabled]}
+        onPress={handleContinueFromMap}
+        disabled={!mapUploaded}
+        activeOpacity={0.8}>
+        <Text style={styles.ctaButtonText}>Continue</Text>
+      </TouchableOpacity>
     </View>
   );
 
@@ -552,6 +616,39 @@ const AddColonyScreen: React.FC<AddColonyScreenProps> = ({ onBack, onSave }) => 
           ))}
         </View>
       )}
+
+      {mapUploaded && savedMapPath ? (
+        <TouchableOpacity
+          style={[
+            styles.detectPlotsButton,
+            detectingPlots && styles.detectPlotsButtonDisabled,
+          ]}
+          onPress={handleDetectPlotsFromMap}
+          disabled={detectingPlots}
+          activeOpacity={0.7}>
+          {detectingPlots ? (
+            <ActivityIndicator size="small" color={Colors.primary} />
+          ) : (
+            <Svg width={16} height={16} viewBox="0 0 24 24" fill="none">
+              <Path
+                d="M12 3L4 9V21H20V9L12 3Z"
+                stroke={Colors.primary}
+                strokeWidth={1.5}
+                strokeLinejoin="round"
+              />
+              <Path
+                d="M9 21V12H15V21"
+                stroke={Colors.primary}
+                strokeWidth={1.5}
+                strokeLinejoin="round"
+              />
+            </Svg>
+          )}
+          <Text style={styles.detectPlotsText}>
+            {detectingPlots ? 'Detecting…' : 'Detect plots (OpenCV)'}
+          </Text>
+        </TouchableOpacity>
+      ) : null}
 
       <TouchableOpacity
         style={styles.addPlotButton}
@@ -831,6 +928,26 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.surface,
     gap: Spacing.sm,
   },
+  uploadActions: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+    marginTop: Spacing.lg,
+  },
+  uploadActionBtn: {
+    paddingVertical: Spacing.sm,
+    paddingHorizontal: Spacing.lg,
+    borderRadius: BorderRadius.full,
+    borderWidth: 1.5,
+    borderColor: Colors.primary,
+    backgroundColor: Colors.primaryFaded,
+  },
+  uploadActionBtnDisabled: {
+    opacity: 0.7,
+  },
+  uploadActionText: {
+    ...Typography.label,
+    color: Colors.primary,
+  },
   uploadTitle: {
     ...Typography.label,
     marginTop: Spacing.sm,
@@ -890,59 +1007,6 @@ const styles = StyleSheet.create({
     ...Typography.label,
     color: Colors.textSecondary,
   },
-  toggleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: Colors.surface,
-    padding: Spacing.lg,
-    borderRadius: BorderRadius.lg,
-    marginTop: Spacing.xl,
-    marginBottom: Spacing.lg,
-    borderWidth: 1,
-    borderColor: Colors.borderLight,
-  },
-  toggleInfo: {
-    flex: 1,
-    marginRight: Spacing.md,
-  },
-  toggleLabel: {
-    ...Typography.label,
-  },
-  toggleSubtext: {
-    ...Typography.caption,
-    marginTop: 2,
-  },
-  toggle: {
-    width: 50,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: Colors.border,
-    padding: 2,
-    justifyContent: 'center',
-  },
-  toggleActive: {
-    backgroundColor: Colors.primary,
-  },
-  toggleThumb: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: Colors.white,
-  },
-  toggleThumbActive: {
-    alignSelf: 'flex-end',
-  },
-  analyzingContainer: {
-    alignItems: 'center',
-    paddingVertical: Spacing.xxl,
-    gap: Spacing.lg,
-  },
-  analyzingText: {
-    ...Typography.label,
-    color: Colors.primary,
-    textAlign: 'center',
-  },
   plotGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -979,6 +1043,25 @@ const styles = StyleSheet.create({
     borderStyle: 'dashed',
     borderRadius: BorderRadius.md,
     marginBottom: Spacing.lg,
+  },
+  detectPlotsButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: Spacing.md,
+    gap: Spacing.sm,
+    borderWidth: 1.5,
+    borderColor: Colors.primary,
+    borderRadius: BorderRadius.md,
+    backgroundColor: Colors.primaryFaded,
+    marginBottom: Spacing.md,
+  },
+  detectPlotsButtonDisabled: {
+    opacity: 0.7,
+  },
+  detectPlotsText: {
+    ...Typography.label,
+    color: Colors.primary,
   },
   addPlotText: {
     ...Typography.label,
